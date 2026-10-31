@@ -406,9 +406,26 @@ private void runStartupStage(
 		Menu menu_device = new Menu(mntmNoDevice);
 		mntmNoDevice.setMenu(menu_device);
 
-		MenuItem mntmRoot = new MenuItem(menu_device, SWT.CASCADE);
-		mntmRoot.setText("Rooting (not included)");
-		mntmRoot.setEnabled(false);
+        MenuItem mntmRoot = new MenuItem(menu_device, SWT.CASCADE);
+
+        // Enable the development menu only when all zergRush
+        // preflight resources are available in the running app.
+        String customDir = OS.getFolderCustom();
+
+        boolean zergRushDevelopmentReady =
+            new File(customDir, "root/ZergRush/zergrush.tar.uue.enc").isFile()
+            && new File(customDir, "root/subin/Superuser/Superuser.apk").isFile()
+            && new File(customDir, "root/subin/Superuser/su").isFile()
+            && new File(customDir, "shells/rootit").isFile()
+            && new File(customDir, "shells/rootit2").isFile();
+
+        mntmRoot.setText(
+            zergRushDevelopmentReady
+                ? "Rooting (Development)"
+                : "Rooting (not included)"
+        );
+
+        mntmRoot.setEnabled(zergRushDevelopmentReady);
 
 		Menu menu_10 = new Menu(mntmRoot);
 		mntmRoot.setMenu(menu_10);
@@ -429,7 +446,8 @@ private void runStartupStage(
 				doRoot("doRootzergRush");
 			}
 		});
-		mntmForceZergrush.setText("Force zergRush");
+		mntmForceZergrush.setText("zergRush (Preflight Only)");
+        mntmForceZergrush.setEnabled(zergRushDevelopmentReady);
 
 		MenuItem mntmForceEmulator = new MenuItem(menu_10, SWT.NONE);
 		mntmForceEmulator.addSelectionListener(new SelectionAdapter() {
@@ -475,6 +493,14 @@ private void runStartupStage(
 			}
 		});
 		mntmTowelroot.setText("Force towelroot");
+
+        // Rooting methods awaiting restoration and licensing review.
+        mntmForcePsneuter.setEnabled(false);
+        mntmForceEmulator.setEnabled(false);
+        mntmForceAdbrestore.setEnabled(false);
+        mntmForceServicemenu.setEnabled(false);
+        mntmRunRootShell.setEnabled(false);
+        mntmTowelroot.setEnabled(false);
 
 		mntmBackupSystemApps = new MenuItem(menu_device, SWT.NONE);
 		mntmBackupSystemApps.addSelectionListener(new SelectionAdapter() {
@@ -1909,8 +1935,135 @@ private void runStartupStage(
         log.warn("Legacy rooting is not included in this community release.");
     }
 
-	public void doRoot(String rootmethod) {
-        log.warn("Legacy rooting is not included in this community release.");
+    public void doRoot(String rootmethod) {
+
+        // Only zergRush is being restored during this stage.
+        if (!"doRootzergRush".equals(rootmethod)) {
+            WidgetTask.openOKBox(
+                shlSonyericsson,
+                "This rooting method has not yet been restored."
+            );
+            return;
+        }
+
+        // Check the actual runtime resource location.
+        String customDir = OS.getFolderCustom();
+
+        log.info("zergRush preflight started");
+        log.info("Runtime custom directory: " + customDir);
+
+        File[] requiredFiles = {
+            new File(customDir,
+                "root/ZergRush/zergrush.tar.uue.enc"),
+            new File(customDir,
+                "root/subin/Superuser/Superuser.apk"),
+            new File(customDir,
+                "root/subin/Superuser/su"),
+            new File(customDir, "shells/rootit"),
+            new File(customDir, "shells/rootit2")
+        };
+
+        for (File file : requiredFiles) {
+            if (!file.isFile()) {
+                log.error("Missing rooting resource: "
+                    + file.getAbsolutePath());
+
+                WidgetTask.openOKBox(
+                    shlSonyericsson,
+                    "Missing rooting resource:\n"
+                    + file.getAbsolutePath()
+                );
+                return;
+            }
+        }
+
+        log.info("All zergRush rooting resources found");
+
+        if (Devices.getCurrent() == null) {
+            WidgetTask.openOKBox(
+                shlSonyericsson,
+                "All rooting resources were found.\n\n"
+                + "Connect a compatible Xperia device to "
+                + "continue the preflight checks.\n\n"
+                + "No rooting operation has been started."
+            );
+            return;
+        }
+
+        String version = Devices.getCurrent().getVersion();
+
+        if (version == null ||
+            !version.matches(
+                "^2\\.(?:2\\.[0-2]|3\\.[0-6])(?:$|[^0-9].*)"
+            )) {
+
+            WidgetTask.openOKBox(
+                shlSonyericsson,
+                "zergRush is intended for selected older "
+                + "Android 2.2 and 2.3 firmware.\n\n"
+                + "Detected Android version: " + version
+                + "\n\nNo rooting operation has been started."
+            );
+            return;
+        }
+
+        String busyboxPath = Devices.getCurrent().getBusybox(false);
+
+        if (busyboxPath == null ||
+            busyboxPath.isEmpty() ||
+            !new File(busyboxPath).isFile()) {
+
+            WidgetTask.openOKBox(
+                shlSonyericsson,
+                "A suitable BusyBox executable was not found "
+                + "in the device database.\n\n"
+                + "No rooting operation has been started."
+            );
+            return;
+        }
+
+        String model =
+            org.flashtool.system.DeviceProperties.getProperty(
+                "ro.product.model"
+            );
+
+        String buildNumber = Devices.getCurrent().getBuildId();
+
+        boolean approvedFirmware =
+            "LT15i".equalsIgnoreCase(
+                model == null ? "" : model.trim()
+            )
+            && "2.3.4".equals(version)
+            && "4.0.2.A.0.42".equalsIgnoreCase(
+                buildNumber == null ? "" : buildNumber.trim()
+            );
+
+        if (!approvedFirmware) {
+            log.warn("zergRush firmware not approved for testing");
+
+            WidgetTask.openOKBox(
+                shlSonyericsson,
+                "This firmware is not approved for zergRush testing.\n\n"
+                + "Model: " + model + "\n"
+                + "Android: " + version + "\n"
+                + "Build: " + buildNumber + "\n\n"
+                + "No rooting operation has been started."
+            );
+            return;
+        }
+
+        log.info("zergRush firmware preflight passed");
+
+        WidgetTask.openOKBox(
+            shlSonyericsson,
+            "zergRush development preflight passed.\n\n"
+            + "Model: " + model + "\n"
+            + "Android: " + version + "\n"
+            + "Build: " + buildNumber + "\n\n"
+            + "This firmware is eligible for controlled testing.\n"
+            + "Rooting execution remains disabled."
+        );
+
     }
 
 	public void doYaffs2Unpack() {
