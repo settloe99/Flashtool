@@ -14,10 +14,10 @@ export RCU=$?
 if busybox test $RCU -eq 0
 then
 	echo "Copying Superuser.apk to /system/app"
-	export RES=`dd if=DEVICEWORKDIR/Superuser.apk of=/system/app/Superuser.apk`
+	dd if=DEVICEWORKDIR/Superuser.apk of=/system/app/Superuser.apk
 	export RCU=$?
 else
-	echo FTError $RES
+	echo FTError operation failed, exit code $RCU
 	exit 31
 fi
 
@@ -27,7 +27,7 @@ then
 	dd if=DEVICEWORKDIR/su of=/system/xbin/su
 	export RCU=$?
 else
-	echo FTError $RES
+	echo FTError operation failed, exit code $RCU
 	exit 31
 fi
 
@@ -37,7 +37,7 @@ then
 	dd if=DEVICEWORKDIR/busybox of=/system/xbin/busybox
 	export RCU=$?
 else
-	echo FTError $RES
+	echo FTError operation failed, exit code $RCU
 	exit 31
 fi
 
@@ -46,7 +46,7 @@ then
 	chown root.root /system/app/Superuser.apk
 	export RCU=$?
 else
-	echo FTError $RES
+	echo FTError operation failed, exit code $RCU
 	exit 31
 fi
 
@@ -55,7 +55,7 @@ then
 	chown root.root /system/xbin/su
 	export RCU=$?
 else
-	echo FTError $RES
+	echo FTError operation failed, exit code $RCU
 	exit 31
 fi
 
@@ -64,7 +64,7 @@ then
 	chown root.root /system/xbin/busybox
 	export RCU=$?
 else
-	echo FTError $RES
+	echo FTError operation failed, exit code $RCU
 	exit 31
 fi
 
@@ -73,7 +73,7 @@ then
 	chmod 644 /system/app/Superuser.apk
 	export RCU=$?
 else
-	echo FTError $RES
+	echo FTError operation failed, exit code $RCU
 	exit 31
 fi
 
@@ -82,7 +82,7 @@ then
 	chmod 06755 /system/xbin/su
 	export RCU=$?
 else
-	echo FTError $RES
+	echo FTError operation failed, exit code $RCU
 	exit 31
 fi
 
@@ -91,7 +91,7 @@ then
 	chmod 04755 /system/xbin/busybox
 	export RCU=$?
 else
-	echo FTError $RES
+	echo FTError operation failed, exit code $RCU
 	exit 31
 fi
 
@@ -100,12 +100,29 @@ then
 	/system/xbin/busybox --install -s /system/xbin
 	export RCU=$?
 else
-	echo FTError $RES
+	echo FTError operation failed, exit code $RCU
 	exit 31
+fi
+
+# Confirm that BusyBox applet installation succeeded.
+if busybox test "$RCU" != "0"
+then
+    echo "FTError BusyBox applet installation failed"
+    exit 31
 fi
 
 busybox rm -f DEVICEWORKDIR/su
 busybox rm -f DEVICEWORKDIR/busybox
 busybox rm -f DEVICEWORKDIR/Superuser.apk
 busybox rm -f DEVICEWORKDIR/rootit2
+
+# Signal that the installation steps completed before rebooting.
+echo "FT_ROOT_INSTALL_OK"
+
+# Allow zergRush to manage its reboot from Java.
+# Other rooting methods retain the original behaviour.
+if [ "FLASHTOOL_DEFER_REBOOT" = "1" ]; then
+    exit 0
+fi
+
 /system/bin/reboot

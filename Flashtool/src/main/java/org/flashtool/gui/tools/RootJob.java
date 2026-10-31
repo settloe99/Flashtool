@@ -1,7 +1,10 @@
 package org.flashtool.gui.tools;
 
 import java.io.File;
-
+import java.io.FileInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
@@ -14,6 +17,7 @@ import org.flashtool.system.Devices;
 import org.flashtool.system.FTShell;
 import org.flashtool.system.GlobalConfig;
 import org.flashtool.system.OS;
+import org.flashtool.system.RC4InputStream;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -33,17 +37,17 @@ public class RootJob extends Job {
 	public void setParentShell(Shell s) {
 		_parent = s;
 	}
-	
+
 	public void setAction(String action) {
 		_action = action;
 	}
-    
+
 	public void setRootPackage(String ppck) {
 		if (ppck == null) pck="";
 		else
 			pck = ppck;
 	}
-	
+
 	protected IStatus run(IProgressMonitor monitor) {
     	try {
 
@@ -63,22 +67,206 @@ public class RootJob extends Job {
     			doRootTowelroot();
     		return Status.OK_STATUS;
     	}
-    	catch (Exception e) {
-    		e.printStackTrace();
-    		return Status.CANCEL_STATUS;
-    	}
+        catch (Exception e) {
+            log.error("Rooting job failed: " + _action, e);
+
+            return new Status(
+                IStatus.ERROR,
+                "org.flashtool",
+                "Rooting operation failed: " + _action,
+                e
+            );
+        }
     }
-	
-	public void doRootzergRush() {
+
+    public void doRootzergRush() throws Exception {
+
+        if (pck == null || pck.isEmpty()) {
+            throw new IllegalStateException(
+                "No root management package was selected."
+            );
+        }
+
+        if (Devices.getCurrent() == null) {
+            throw new IllegalStateException(
+                "No Xperia device is connected."
+            );
+        }
+
+        String androidVersion = Devices.getCurrent().getVersion();
+
+        if (androidVersion == null ||
+            !androidVersion.matches("^2\\.(2|3)(\\.|$).*")) {
+            throw new IllegalStateException(
+                "zergRush does not support Android " + androidVersion
+            );
+        }
+
+        String busyboxPath = Devices.getCurrent().getBusybox(false);
+
+        if (busyboxPath == null ||
+            busyboxPath.isEmpty() ||
+            !new File(busyboxPath).isFile()) {
+            throw new java.io.FileNotFoundException(
+                "Required BusyBox helper is missing: " + busyboxPath
+            );
+        }
+
+        // Record the target Xperia before any disconnection or reboot.
+        java.util.Enumeration<String> connectedDevices =
+            AdbUtility.getDevices();
+
+        if (!connectedDevices.hasMoreElements()) {
+            throw new IllegalStateException(
+                "No authorised ADB device is connected."
+            );
+        }
+
+        String targetSerial = connectedDevices.nextElement();
+
+        // Require exactly one connected device for legacy rooting.
+        if (connectedDevices.hasMoreElements()) {
+            throw new IllegalStateException(
+                "Connect only one Android device when using legacy rooting."
+            );
+        }
+
+        log.info("Rooting target: " + targetSerial);
+
 		if (pck.length()>0) {
 			try {
-				OS.decrypt(new File(OS.getFolderCustom()+File.separator+"root"+File.separator+"ZergRush"+File.separator+"zergrush.tar.uue.enc"));
-				AdbUtility.push(OS.getFolderCustom()+File.separator+"root"+File.separator+"ZergRush"+File.separator+"zergrush.tar.uue",GlobalConfig.getProperty("deviceworkdir"));
-				new File(OS.getFolderCustom()+File.separator+"root"+File.separator+"ZergRush"+File.separator+"zergrush.tar.uue").delete();
+                File encryptedPayload = new File(
+                    OS.getFolderCustom(),
+                    "root/ZergRush/zergrush.tar.uue.enc"
+                );
+
+                Path decryptedPayload = Files.createTempFile(
+                    "flashtool-zergrush-",
+                    ".tar.uue"
+                );
+                try {
+                    // Decrypt into the system temporary directory, not the
+                    // signed Flashtool application bundle.
+                    try (FileInputStream encryptedInput =
+                            new FileInputStream(encryptedPayload)) {
+
+                        RC4InputStream decryptedInput =
+                            new RC4InputStream(encryptedInput);
+
+                        Files.copy(
+                            decryptedInput,
+                            decryptedPayload,
+                            StandardCopyOption.REPLACE_EXISTING
+                        );
+                    }
+
+                    if (Files.size(decryptedPayload) == 0) {
+                        throw new java.io.IOException(
+                            "zergRush payload decryption produced an empty file."
+                        );
+                    }
+
+                    // Transfer the decrypted archive to the selected Xperia only.
+                    AdbUtility.pushToDevice(
+                        targetSerial,
+                        decryptedPayload.toString(),
+                        GlobalConfig.getProperty("deviceworkdir") + "/zergrush.tar.uue",
+                        true
+                    );
+
+                } finally {
+                    // Always remove the temporary decrypted payload,
+                    // including when decryption or ADB transfer fails.
+                    Files.deleteIfExists(decryptedPayload);
+                }
+				doPushRootFilesToDevice(pck, targetSerial);
+                FTShell shell = new FTShell("rootit");
+                log.info("Running part1 of Root Exploit, please wait");
+                shell.runOnDevice(targetSerial, true);
+
+                // zergRush may restart ADB rather than reboot Android.
+                // Wait for root ADB access on the original device, with a timeout.
+                if (AdbUtility.waitForRootAdbAfterExploit(targetSerial, 90)) {
+					log.info("Running part2 of Root Exploit");
+                    shell = new FTShell("rootit2");
+
+                    // Defer reboot so Java can control and monitor it.
+                    shell.setProperty("FLASHTOOL_DEFER_REBOOT", "1");
+
+                    String installationOutput =
+                        shell.runOnDevice(targetSerial, false);
+
+                    if (!installationOutput.contains("FT_ROOT_INSTALL_OK")) {
+                        throw new IllegalStateException(
+                            "Root installation did not report successful completion. "
+                            + "The device may have disconnected or rebooted "
+                            + "before installation finished."
+                        );
+                    }
+
+                    log.info("Root installation steps completed.");
+
+                    // The installation script requests a device reboot.
+                    // Wait for the same Xperia to reconnect and finish booting.
+                    AdbUtility.rebootAndWaitForAdb(targetSerial, 180);
+
+                    log.info("Checking persistent root access through su.");
+                    log.info(
+                        "If Superuser requests permission, approve it on the Xperia."
+                    );
+
+                    if (!AdbUtility.verifySuRoot(targetSerial)) {
+                        throw new IllegalStateException(
+                            "Root installation completed, but root access "
+                            + "could not be verified after reboot."
+                        );
+                    }
+
+                    log.info("Root access verified successfully after reboot.");
+				}
+				else {
+					log.error("The part1 exploit did not work");
+					log.info("Cleaning files");
+
+                    try {
+                        String workdir = GlobalConfig.getProperty("deviceworkdir");
+
+                        AdbUtility.runOnDevice(
+                            targetSerial,
+                            "rm -f " + workdir + "/zergrush "
+                            + workdir + "/busybox "
+                            + workdir + "/Superuser.apk "
+                            + workdir + "/su "
+                            + workdir + "/rootit "
+                            + workdir + "/rootit2",
+                            true
+                        );
+
+                    } catch (Exception cleanupError) {
+                        log.warn("Unable to clean up temporary root files", cleanupError);
+                    }
+                    throw new IllegalStateException(
+                    "zergRush failed to obtain temporary root access."
+                    );
+				}
+			}
+			catch (Exception e) {
+                log.error("zergRush rooting failed", e);
+                throw e;
+            }
+		}
+	}
+
+	public void doRootpsneuter() {
+		try {
+			if (pck.length()>0) {
+				OS.decrypt(new File(OS.getFolderCustom()+File.separator+"root"+File.separator+"PsNeuter"+File.separator+"psneuter.tar.uue.enc"));
+				AdbUtility.push(OS.getFolderCustom()+File.separator+"root"+File.separator+"PsNeuter"+File.separator+"psneuter.tar.uue",GlobalConfig.getProperty("deviceworkdir"));
+				new File(OS.getFolderCustom()+File.separator+"root"+File.separator+"PsNeuter"+File.separator+"psneuter.tar.uue").delete();
 				doPushRootFiles(pck,false);
 				FTShell shell = new FTShell("rootit");
 				log.info("Running part1 of Root Exploit, please wait");
-				shell.run(true);
+                shell.run(true);
 				Devices.waitForReboot(true);
 				if (AdbUtility.hasRootNative(true)) {
 					log.info("Running part2 of Root Exploit");
@@ -86,41 +274,6 @@ public class RootJob extends Job {
 					shell.run(false);
 					log.info("Finished!.");
 					log.info("Root should be available after reboot!");
-				}
-				else {
-					log.error("The part1 exploit did not work");
-					log.info("Cleaning files");
-					AdbUtility.run("rm /data/local/tmp/zergrush");
-					AdbUtility.run("rm /data/local/tmp/busybox");
-					AdbUtility.run("rm /data/local/tmp/Superuser.apk");
-					AdbUtility.run("rm /data/local/tmp/su");
-					AdbUtility.run("rm /data/local/tmp/rootit");
-					AdbUtility.run("rm /data/local/tmp/rootit2");
-				}
-			}
-			catch (Exception e) {
-				log.error(e.getMessage());
-			}
-		}
-	}
-
-	public void doRootpsneuter() {
-		try {
-			if (pck.length()>0) {
-				OS.decrypt(new File(OS.getFolderCustom()+File.separator+"root"+File.separator+"PsNeuter"+File.separator+"psneuter.tar.uue.enc"));						
-				AdbUtility.push(OS.getFolderCustom()+File.separator+"root"+File.separator+"PsNeuter"+File.separator+"psneuter.tar.uue",GlobalConfig.getProperty("deviceworkdir"));
-				new File(OS.getFolderCustom()+File.separator+"root"+File.separator+"PsNeuter"+File.separator+"psneuter.tar.uue").delete();
-				doPushRootFiles(pck,false);
-				FTShell shell = new FTShell("rootit");
-				log.info("Running part1 of Root Exploit, please wait");
-				shell.run(false);
-				Devices.waitForReboot(true);
-				if (AdbUtility.hasRootNative(true)) {
-					log.info("Running part2 of Root Exploit");
-					shell = new FTShell("rootit2");
-					shell.run(false);
-					log.info("Finished!.");
-					log.info("Root should be available after reboot!");		
 				}
 				else {
 					log.error("The part1 exploit did not work");
@@ -249,9 +402,9 @@ public class RootJob extends Job {
 				AdbUtility.run("chmod 755 /data/local/tmp/onload.sh");
 				AdbUtility.run("chmod 755 /data/local/tmp/getroot.sh");
 				String semcpath = "";
-				if (AdbUtility.exists("/mnt/ext_card/default-capability.xml")) 
+				if (AdbUtility.exists("/mnt/ext_card/default-capability.xml"))
 					semcpath = "/mnt/ext_card/.semc-fullbackup";
-				else 
+				else
 					semcpath = "/mnt/ext_card/.semc-fullbackup";
 				String backuppackage = AdbUtility.run("pm list package -f com.sonyericsson.backuprestore");
 				if (backuppackage.contains("backuprestore")) {
@@ -267,7 +420,7 @@ public class RootJob extends Job {
 				else {
 					AdbUtility.restore(OS.getFolderCustom()+File.separator+"root"+File.separator+"ServiceMenu"+File.separator+"usbux.ab");
 					WidgetTask.openOKBox(_parent, "Please look at your device and click RESTORE. Press OK when done!");
-				}				
+				}
 				AdbUtility.run("am start -a android.intent.action.MAIN -n com.sonyericsson.android.servicemenu/.ServiceMainMenu");
 				log.info("Look at your phone. Choose Service Test, then Display.");
 				log.info("Waiting for uevent_helper rw");
@@ -404,6 +557,65 @@ public class RootJob extends Job {
 		}
 	}
 
+    private void doPushRootFilesToDevice(
+        String rootpackage,
+        String targetSerial) throws Exception {
+
+    String workdir =
+        GlobalConfig.getProperty("deviceworkdir");
+
+    String rootFolder =
+        OS.getFolderCustom()
+        + File.separator + "root"
+        + File.separator + "subin"
+        + File.separator + rootpackage;
+
+    AdbUtility.pushToDevice(
+        targetSerial,
+        Devices.getCurrent().getBusybox(false),
+        workdir + "/busybox",
+        true
+    );
+
+    AdbUtility.pushToDevice(
+        targetSerial,
+        rootFolder + File.separator + "su",
+        workdir + "/su",
+        true
+    );
+
+    AdbUtility.pushToDevice(
+        targetSerial,
+        rootFolder + File.separator + "Superuser.apk",
+        workdir + "/Superuser.apk",
+        true
+    );
+
+    if ("supersu".equalsIgnoreCase(rootpackage)) {
+
+        AdbUtility.pushToDevice(
+            targetSerial,
+            rootFolder + File.separator + "install-recovery.sh",
+            workdir + "/install-recovery.sh",
+            true
+        );
+
+        AdbUtility.pushToDevice(
+            targetSerial,
+            rootFolder + File.separator + "99SuperSUDaemon",
+            workdir + "/99SuperSUDaemon",
+            true
+        );
+    }
+
+    AdbUtility.runOnDevice(
+        targetSerial,
+        "chown shell.shell " + workdir
+        + "/busybox && chmod 755 " + workdir + "/busybox",
+        true
+    );
+    }
+
 	public void doPushRootFiles(String rootpackage, boolean direct) throws Exception {
 		if (!direct) {
 			AdbUtility.push(Devices.getCurrent().getBusybox(false), GlobalConfig.getProperty("deviceworkdir")+"/busybox");
@@ -414,7 +626,7 @@ public class RootJob extends Job {
 				AdbUtility.push(OS.getFolderCustom()+File.separator+"root"+File.separator+"subin"+File.separator+rootpackage+File.separator+"99SuperSUDaemon", GlobalConfig.getProperty("deviceworkdir")+"/99SuperSUDaemon");
 			}
 			AdbUtility.run("chown shell.shell "+GlobalConfig.getProperty("deviceworkdir")+"/busybox && chmod 755 " + GlobalConfig.getProperty("deviceworkdir")+"/busybox",true);
-			
+
 		}
 		else {
 			AdbUtility.push(Devices.getCurrent().getBusybox(false), "/system/xbin");
@@ -423,7 +635,7 @@ public class RootJob extends Job {
 			AdbUtility.run("chown root.shell /system/xbin/su");
 			AdbUtility.run("chmod 06755 /system/xbin/su");
 			AdbUtility.run("chown root.shell /system/xbin/busybox");
-			AdbUtility.run("chmod 755 /system/xbin/busybox");			
+			AdbUtility.run("chmod 755 /system/xbin/busybox");
 		}
 	}
 

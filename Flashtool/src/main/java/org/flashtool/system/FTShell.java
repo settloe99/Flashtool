@@ -16,7 +16,7 @@ public class FTShell {
 	String _name;
 	String content;
 	String fsep = OS.getFileSeparator();
-	
+
 	public FTShell(File file) throws Exception {
 		init(file);
 	}
@@ -30,45 +30,68 @@ public class FTShell {
 		setProperty("DEVICEWORKDIR",GlobalConfig.getProperty("deviceworkdir"));
 		setProperty("SHELLPATH",AdbUtility.getShPath(false));
 	}
-	
+
 	public FTShell(String shell) throws Exception {
 		init(new File(AdbUtility.getShellPath()+fsep+shell));
 	}
-	
-	public void save() throws Exception {
-		_runfile=new File(_file.getAbsoluteFile()+"_work");
-		FileOutputStream fout = new FileOutputStream(_runfile);
-		IOUtils.write(content, fout, "ISO-8859-1");
-		fout.flush();
-		fout.close();
-	}
-	
+
+    public void save() throws Exception {
+        // Create the working script outside the signed application bundle.
+        _runfile = File.createTempFile(
+            "flashtool-" + _name + "-",
+            ".sh"
+        );
+
+        try (FileOutputStream fout = new FileOutputStream(_runfile)) {
+            IOUtils.write(content, fout, "ISO-8859-1");
+        } catch (Exception e) {
+            clean();
+            throw e;
+        }
+    }
+
 	public void setProperty(String property, String value) {
 		content=content.replaceAll(property, value);
 	}
-	
+
 	public String getName() {
 		return _name;
 	}
-	
+
 	public String getPath() {
 		if (_runfile!=null)
 			return _runfile.getAbsolutePath();
 		return _file.getAbsolutePath();
 	}
-	
+
 	public void clean() {
 		if (_runfile!=null)
 			_runfile.delete();
 	}
-	
+
 	public String run(boolean log) throws Exception {
-		save();
-		String result = AdbUtility.run(this,log);
-		clean();
-		return result;
+        try {
+            save();
+            return AdbUtility.run(this, log);
+        } finally {
+            clean();
+        }
 	}
-	
+
+    public String runOnDevice(
+        String deviceSerial,
+        boolean log) throws Exception {
+
+    try {
+        save();
+        return AdbUtility.runOnDevice(
+            this, deviceSerial, log
+        );
+    } finally {
+        clean();
+    }
+    }
+
 	public String runRoot() throws Exception {
 		save();
 		boolean datamounted=true;

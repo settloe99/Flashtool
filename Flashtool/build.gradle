@@ -20,7 +20,7 @@ def arch = System.getProperty("os.arch").toLowerCase()
 if (os.contains("windows")) os='windows'
 else if (os.contains("linux")) os='linux'
 else if (os.contains("mac")) os='mac'
- 
+
 repositories {
     // Use Maven Central for resolving dependencies.
     mavenCentral()
@@ -111,17 +111,23 @@ nsis {
 distributions {
     main {
         contents {
-            from ('src/main/resources/native/'+os) { 
+            from ('src/main/resources/native/'+os) {
                 if (os.contains("linux") || os.contains("mac")) {
 					fileMode 0755
 				}
 			}
 			if (os.contains("mac")) {
-               from ('src/main/resources/custom') {
-                   into 'FlashTool.app/Contents/MacOS/custom'
-                   // Community core: do not bundle legacy rooting payloads.
-                   exclude 'root/**'
-               }
+
+                from ('src/main/resources/custom') {
+                    into 'FlashTool.app/Contents/MacOS/custom'
+
+                    // Include rooting resources only for local development.
+                    // The installDist allowlist validates the permitted files.
+                    if (project.findProperty("rootingDev")?.toString() != "true") {
+                        exclude 'root/**'
+                    }
+                }
+
  			   from(jre) { into 'FlashTool.app/Contents/MacOS/jre' }
 			} else {
                from ('src/main/resources/custom') { into 'custom' }
@@ -146,11 +152,42 @@ installDist.doLast() {
            if (arch in ['arm64', 'aarch64']) {
                project.ext.stagePinnedMacArm64Native.call(file("$dist/FlashTool.app/Contents/MacOS/x10flasher_native"))
            }
-           // Stop if legacy rooting resources entered the assembled application.
-           def packagedRoot = file("$dist/FlashTool.app/Contents/MacOS/custom/root")
-           if (packagedRoot.exists()) {
-               throw new GradleException("Community build contains excluded rooting payloads: $packagedRoot")
-           }
+
+            // Legacy rooting resources are permitted only in local
+            // development builds, using an explicit file allowlist.
+            def packagedRoot = file("$dist/FlashTool.app/Contents/MacOS/custom/root")
+            def rootingDev = project.findProperty("rootingDev")?.toString() == "true"
+
+            if (packagedRoot.exists()) {
+                if (!rootingDev) {
+                    throw new GradleException(
+                        "Community build contains excluded rooting payloads: $packagedRoot"
+                    )
+                }
+
+                def allowedRootFiles = [
+                    "subin/Superuser/Superuser.apk",
+                    "subin/Superuser/su",
+                    "ZergRush/zergrush.tar.uue.enc"
+                ] as Set
+
+                def actualRootFiles = fileTree(packagedRoot).files.collect { resource ->
+                    packagedRoot.toPath()
+                        .relativize(resource.toPath())
+                        .toString()
+                        .replace('\\', '/')
+                } as Set
+
+                def unexpectedFiles = actualRootFiles - allowedRootFiles
+
+                if (!unexpectedFiles.isEmpty()) {
+                    throw new GradleException(
+                        "Unapproved rooting resources: $unexpectedFiles"
+                    )
+                }
+
+                println "Development-only rooting resources: $actualRootFiles"
+            }
            ant.move(file: "$dist/lib", toFile: "$dist/FlashTool.app/Contents/MacOS/lib")
            def udevDir = file("$dist/FlashTool.app/Contents/MacOS/x10flasher_native/udev")
            def libusbFile = new File(udevDir, "libusbx-1.0.0.dylib")
@@ -440,7 +477,7 @@ task createDMG() {
 
         def outputFile = new File(
             outputDir,
-            "Flashtool-${flashtoolVersion}-mac-arm64-community-rc2.dmg"
+            "Flashtool-${flashtoolVersion}-mac-arm64-community-rc3-dev2.dmg"
         )
 
         delete stagingDir
@@ -561,4 +598,12 @@ installDist.doFirst {
 // Lock resolved dependency versions for repeatable builds.
 dependencyLocking {
     lockAllConfigurations()
+}
+
+createDMG.doFirst {
+    if (project.findProperty("rootingDev")?.toString() == "true") {
+        throw new GradleException(
+            "Development rooting payloads cannot be included in a release DMG."
+        )
+    }
 }

@@ -2,6 +2,12 @@ package org.flashtool.jna.adb;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.Properties;
@@ -21,7 +27,7 @@ public class AdbUtility  {
 	static Properties build = new Properties();
 	static boolean rootnative=false;
 	static boolean rootperms=false;
-	
+
 	private static String fsep = OS.getFileSeparator();
 	private static String shellpath = OS.getFolderCustom()+fsep+"shells";
 	private static String adbpath = OS.getPathAdb();
@@ -31,15 +37,15 @@ public class AdbUtility  {
 		rootnative=false;
 		rootperms=false;
 	}
-	
+
 	public static String getShellPath() {
 		return shellpath;
 	}
-	
+
 	public static void setShellPath(String path) {
 		shellpath = path;
 	}
-	
+
 	public static boolean exists(String path) {
 		try {
 			ProcessBuilderWrapper command;
@@ -80,6 +86,273 @@ public class AdbUtility  {
 		return shpath;
 	}
 
+    public static boolean verifySuRoot(String deviceSerial) throws Exception {
+
+        if (deviceSerial == null || deviceSerial.trim().isEmpty()) {
+            throw new IllegalArgumentException(
+                "A device serial number is required for root verification."
+            );
+        }
+
+        // Capture output outside the signed application bundle.
+        Path outputFile = Files.createTempFile(
+            "flashtool-root-verification-", ".txt"
+        );
+
+        try {
+            Process process = new ProcessBuilder(
+                adbpath,
+                "-s", deviceSerial,
+                "shell", "su -c id"
+            )
+            .redirectErrorStream(true)
+            .redirectOutput(outputFile.toFile())
+            .start();
+
+            try {
+                // An unresponsive su command must not hang Flashtool.
+                if (!process.waitFor(20, TimeUnit.SECONDS)) {
+                    process.destroyForcibly();
+
+                    throw new IOException(
+                        "Timed out waiting for the device's su response."
+                    );
+                }
+
+                String response = Files.readString(outputFile);
+
+                boolean rootGranted = process.exitValue() == 0
+                    && Pattern.compile(
+                        "(^|\\s)uid=0(?:\\(|\\s|$)"
+                    ).matcher(response).find();
+
+                if (rootGranted) {
+                    log.info("Verified root access through su.");
+                } else {
+                    log.warn("Root access could not be verified through su.");
+                }
+
+                return rootGranted;
+
+            } finally {
+                if (process.isAlive()) {
+                    process.destroyForcibly();
+                }
+            }
+
+        } finally {
+            Files.deleteIfExists(outputFile);
+        }
+    }
+
+    private static String probeAdb(
+            String deviceSerial, String... arguments) throws Exception {
+
+        java.util.List<String> command = new java.util.ArrayList<>();
+        command.add(adbpath);
+        command.add("-s");
+        command.add(deviceSerial);
+
+        for (String argument : arguments) {
+            command.add(argument);
+        }
+
+        Process process = new ProcessBuilder(command)
+            .redirectErrorStream(true)
+            .start();
+
+        try {
+            // Each ADB check has its own timeout.
+            if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                return "";
+            }
+
+            if (process.exitValue() != 0) {
+                return "";
+            }
+
+            return new String(
+                process.getInputStream().readAllBytes(),
+                StandardCharsets.UTF_8
+            ).trim();
+
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+            }
+        }
+    }
+
+    public static void waitForAdbReboot(
+            String deviceSerial, int timeoutSeconds) throws Exception {
+
+        if (deviceSerial == null || deviceSerial.trim().isEmpty()
+                || timeoutSeconds <= 0) {
+            throw new IllegalArgumentException(
+                "A device serial and positive timeout are required."
+            );
+        }
+
+        long deadline = System.nanoTime()
+            + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+
+        boolean disconnected = false;
+
+        log.info("Waiting for Xperia to reboot: " + deviceSerial);
+
+        while (System.nanoTime() < deadline) {
+
+            String state = probeAdb(deviceSerial, "get-state");
+
+            // The same device must first disappear from ADB.
+            if (!"device".equals(state)) {
+                disconnected = true;
+            }
+
+            // Once reconnected, wait until Android has booted.
+            if (disconnected && "device".equals(state)) {
+
+                String bootCompleted = probeAdb(
+                    deviceSerial,
+                    "shell",
+                    "getprop sys.boot_completed"
+                );
+
+                if ("1".equals(bootCompleted)) {
+                    log.info("Xperia reboot completed: " + deviceSerial);
+                    return;
+                }
+            }
+
+            Thread.sleep(1000);
+        }
+
+        throw new java.io.IOException(
+            "Timed out waiting for Xperia to reboot: "
+            + deviceSerial
+        );
+    }
+
+    public static void rebootAndWaitForAdb(
+        String deviceSerial, int timeoutSeconds) throws Exception {
+
+    if (deviceSerial == null || deviceSerial.trim().isEmpty()
+            || timeoutSeconds <= 0) {
+        throw new IllegalArgumentException(
+            "A device serial and positive timeout are required."
+        );
+    }
+
+    // Confirm the selected Xperia is connected before rebooting.
+    if (!"device".equals(probeAdb(deviceSerial, "get-state"))) {
+        throw new IOException(
+            "Selected Xperia is not connected: " + deviceSerial
+        );
+    }
+
+    log.info("Rebooting Xperia: " + deviceSerial);
+
+    // Start the reboot asynchronously so we can monitor ADB
+    // immediately, rather than waiting for the command to finish.
+    Process rebootProcess = new ProcessBuilder(
+        adbpath, "-s", deviceSerial, "reboot"
+    ).redirectErrorStream(true).start();
+
+    long deadline = System.nanoTime()
+        + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+
+    boolean disconnected = false;
+
+    try {
+        while (System.nanoTime() < deadline) {
+
+            String state = probeAdb(deviceSerial, "get-state");
+
+            if (!"device".equals(state)) {
+                disconnected = true;
+            }
+
+            if (disconnected && "device".equals(state)) {
+
+                String bootCompleted = probeAdb(
+                    deviceSerial,
+                    "shell",
+                    "getprop sys.boot_completed"
+                );
+
+                if ("1".equals(bootCompleted)) {
+                    log.info("Xperia reboot completed: " + deviceSerial);
+                    return;
+                }
+            }
+
+            if (!disconnected
+                    && !rebootProcess.isAlive()
+                    && rebootProcess.exitValue() != 0) {
+                throw new IOException(
+                    "ADB failed to initiate the Xperia reboot."
+                );
+            }
+
+            Thread.sleep(1000);
+        }
+
+        throw new IOException(
+            "Timed out waiting for Xperia to reboot: " + deviceSerial
+        );
+
+    } finally {
+        if (rebootProcess.isAlive()) {
+            rebootProcess.destroyForcibly();
+        }
+    }
+    }
+
+    public static boolean waitForRootAdbAfterExploit(
+            String deviceSerial, int timeoutSeconds) throws Exception {
+
+        if (deviceSerial == null || deviceSerial.trim().isEmpty()
+                || timeoutSeconds <= 0) {
+            throw new IllegalArgumentException(
+                "A device serial and positive timeout are required."
+            );
+        }
+
+        long deadline = System.nanoTime()
+            + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+
+        log.info("Waiting for root ADB access after exploit...");
+
+        while (System.nanoTime() < deadline) {
+
+            // Query only the Xperia originally selected for rooting.
+            String response = probeAdb(
+                deviceSerial,
+                "shell",
+                "id"
+            );
+
+            // An ADB shell running as root should report uid=0.
+            boolean rootAvailable = Pattern.compile(
+                "(?m)^\\s*uid=0(?:\\(|\\s|$)"
+            ).matcher(response).find();
+
+            if (rootAvailable) {
+                log.info("Root ADB access confirmed.");
+                return true;
+            }
+
+            Thread.sleep(1000);
+        }
+
+        log.error(
+            "Timed out waiting for root ADB access after zergRush."
+        );
+
+        return false;
+    }
+
 	public static boolean hasRootNative(boolean force) {
 		try {
 			if (!force && rootnative) return true;
@@ -90,11 +363,11 @@ public class AdbUtility  {
 		}
 		return rootnative;
 	}
-	
+
 	public static void forward(String type,String local, String remote) throws Exception {
 		ProcessBuilderWrapper command = new ProcessBuilderWrapper(new String[] {adbpath,"forward "+type.toUpperCase()+":"+local+" "+type.toUpperCase()+":"+remote},false);
 	}
-	
+
 	public static HashSet<String> listSysApps() throws Exception {
 		ProcessBuilderWrapper command = new ProcessBuilderWrapper(new String[] {adbpath,"shell", "ls /system/app/*apk"},false);
 		String[] result = command.getStdOut().split("\n");
@@ -113,7 +386,7 @@ public class AdbUtility  {
 		}
 		return set;
 	}
-	
+
 	public static HashSet<String> listKernels() throws Exception {
 		ProcessBuilderWrapper command = new ProcessBuilderWrapper(new String[] {adbpath,"shell", "find /system/kernel -name 'kernel.desc' -type f"},false);
 		String[] result = command.getStdOut().split("\n");
@@ -146,13 +419,13 @@ public class AdbUtility  {
 		}
 		return systemmounted.booleanValue();
 	}*/
-	
+
 	public static void init() {
 		rootnative=false;
 		rootperms=false;
 		shpath=null;
 	}
-	
+
 	public static boolean isMounted(String mountpoint) throws Exception {
 		boolean result = false;
 		ProcessBuilderWrapper command = new ProcessBuilderWrapper(new String[] {adbpath,"shell", "mount"},false);
@@ -165,7 +438,7 @@ public class AdbUtility  {
 		}
 		return result;
 	}
-	
+
 	public static boolean hasSU() {
 		boolean result = true;
 		try {
@@ -181,9 +454,9 @@ public class AdbUtility  {
 		catch (Exception e) {
 			return false;
 		}
-		return result;	
+		return result;
 	}
-	
+
 	public static String getFilePerms(String file) {
 		try {
 			ProcessBuilderWrapper command = new ProcessBuilderWrapper(new String[] {adbpath,"shell", "stat "+file},false);
@@ -200,12 +473,12 @@ public class AdbUtility  {
 			return "   ";
 		}
 	}
-	
+
 	public static ByteArrayInputStream getBuildProp() throws Exception {
 		ProcessBuilderWrapper command = new ProcessBuilderWrapper(new String[] {adbpath,"shell", "cat /system/build.prop"},false);
 		return new ByteArrayInputStream(command.getStdOut().getBytes());
 	}
-	
+
 	public static boolean hasRootPerms() {
 		if (hasRootNative(false)) return true;
 		if (rootperms) return true;
@@ -232,14 +505,14 @@ public class AdbUtility  {
 			if (result[i].substring(result[i].lastIndexOf('/')+1).length()>0 && !result[i].substring(result[i].lastIndexOf('/')+1).equals("/"))
 				set.add(result[i].substring(result[i].lastIndexOf('/')+1));
 		}
-		return set;		
+		return set;
 	}
-	
+
 	public static void pushExe(String source, String destfolder, String destname) throws Exception {
 		AdbUtility.push(source, destfolder+"/"+destname);
 		AdbUtility.run("chmod 755 "+destfolder+"/"+destname);
 	}
-	
+
 	public static void uninstall(String apk, boolean silent) throws Exception {
 		if (!silent)
 			log.info("Uninstalling "+apk);
@@ -268,7 +541,7 @@ public class AdbUtility  {
 
 	public static void restore(String source) throws Exception {
 		File f = new File(source);
-		if (!f.exists()) throw new AdbException(source+" : Not found");		
+		if (!f.exists()) throw new AdbException(source+" : Not found");
 		ProcessBuilderWrapper command = new ProcessBuilderWrapper(new String[] {adbpath,"restore",f.getAbsolutePath()},false);
 		if (command.getStatus()!=0) {
 			throw new AdbException(command.getStdOut()+ " " + command.getStdErr());
@@ -286,7 +559,52 @@ public class AdbUtility  {
 		}
 	}
 
-	
+    public static void pushToDevice(
+            String deviceSerial,
+            String source,
+            String destination,
+            boolean logging) throws Exception {
+
+        if (deviceSerial == null || deviceSerial.trim().isEmpty()) {
+            throw new IllegalArgumentException(
+                "A device serial number is required for ADB push."
+            );
+        }
+
+        File f = new File(source);
+
+        if (!f.isFile()) {
+            throw new AdbException(source + " : Not found");
+        }
+
+        if (logging) {
+            log.info("Pushing " + f.getAbsolutePath()
+                + " to " + destination
+                + " on device " + deviceSerial);
+        } else {
+            log.debug("Pushing " + f.getAbsolutePath()
+                + " to " + destination
+                + " on device " + deviceSerial);
+        }
+
+        ProcessBuilderWrapper command = new ProcessBuilderWrapper(
+            new String[] {
+                adbpath,
+                "-s", deviceSerial,
+                "push",
+                f.getAbsolutePath(),
+                destination
+            },
+            false
+        );
+
+        if (command.getStatus() != 0) {
+            throw new AdbException(
+                command.getStdOut() + " " + command.getStdErr()
+            );
+        }
+    }
+
 	public static String getBusyboxVersion(String path) {
 		try {
 			ProcessBuilderWrapper command;
@@ -297,7 +615,7 @@ public class AdbUtility  {
 				command = new ProcessBuilderWrapper(new String[] {adbpath,"shell","/sbin/busybox"},false);
 			}
 			Scanner sc = new Scanner(command.getStdOut());
-			if (sc.hasNextLine()) {	
+			if (sc.hasNextLine()) {
 				String line = sc.nextLine();
 				if (line.contains("BusyBox v1") && line.contains("multi-call")) return line;
 			}
@@ -307,19 +625,19 @@ public class AdbUtility  {
 			return "";
 		}
 	}
-	
+
 	public static void mount(String mountpoint,String options, String type) throws Exception {
 		if (hasRootNative(false)) {
-			ProcessBuilderWrapper command = new ProcessBuilderWrapper(new String[] {adbpath,"shell","mount -o "+options+" -t "+type+" "+mountpoint},false);			
+			ProcessBuilderWrapper command = new ProcessBuilderWrapper(new String[] {adbpath,"shell","mount -o "+options+" -t "+type+" "+mountpoint},false);
 		}
 	}
-	
+
 	public static void umount(String mountpoint) throws Exception {
 		if (hasRootNative(false)) {
 			ProcessBuilderWrapper command = new ProcessBuilderWrapper(new String[] {adbpath,"shell", "umount "+mountpoint},false);
-		}		
+		}
 	}
-	
+
 	public static void pull(String source, String destination) throws Exception {
 		pull(source,destination,true);
 	}
@@ -351,7 +669,7 @@ public class AdbUtility  {
 			return "";
 		}
 	}
-	
+
 	public static String run(FTShell shell, boolean debug) throws Exception {
 		push(shell.getPath(),GlobalConfig.getProperty("deviceworkdir")+"/"+shell.getName(),false);
 		if (debug)
@@ -359,8 +677,18 @@ public class AdbUtility  {
 		else
 			log.info("Running "+shell.getName());
 		ProcessBuilderWrapper command = new ProcessBuilderWrapper(new String[] {adbpath,"shell", "sh "+GlobalConfig.getProperty("deviceworkdir")+"/"+shell.getName()+";exit $?"},false);
-		if (command.getStdOut().contains("FTError")) throw new Exception(command.getStdErr()+" "+command.getStdOut());
-		return command.getStdOut();
+
+        String stdout = command.getStdOut();
+        String stderr = command.getStdErr();
+
+        // Detect explicit errors reported by Flashtool's shell scripts.
+        if (stdout.contains("FTError") || stderr.contains("FTError")) {
+            throw new Exception(
+                "Shell script '" + shell.getName() + "' reported an error:\n"
+                + stdout + "\n" + stderr
+            );
+        }
+        return stdout;
 	}
 
 	public static String run(String com, boolean debug) throws Exception {
@@ -376,10 +704,115 @@ public class AdbUtility  {
 		return run(com,true);
 	}
 
+    public static String runOnDevice(
+        String deviceSerial,
+        String com,
+        boolean debug) throws Exception {
+
+    if (deviceSerial == null ||
+            deviceSerial.trim().isEmpty()) {
+        throw new IllegalArgumentException(
+            "A device serial number is required."
+        );
+    }
+
+    if (debug) {
+        log.debug("Running on " + deviceSerial + ": " + com);
+    } else {
+        log.info("Running on " + deviceSerial + ": " + com);
+    }
+
+    ProcessBuilderWrapper command =
+        new ProcessBuilderWrapper(
+            new String[] {
+                adbpath, "-s", deviceSerial, "shell", com
+            },
+            false
+        );
+
+    if (command.getStatus() != 0) {
+        throw new AdbException(
+            command.getStdOut() + " " + command.getStdErr()
+        );
+    }
+
+    return command.getStdOut().trim();
+    }
+
+    public static String runOnDevice(
+        FTShell shell,
+        String deviceSerial,
+        boolean debug) throws Exception {
+
+    String destination =
+        GlobalConfig.getProperty("deviceworkdir")
+        + "/" + shell.getName();
+
+    pushToDevice(
+        deviceSerial,
+        shell.getPath(),
+        destination,
+        false
+    );
+
+    if (debug) {
+        log.debug("Running " + shell.getName());
+    } else {
+        log.info("Running " + shell.getName());
+    }
+
+    ProcessBuilderWrapper command =
+        new ProcessBuilderWrapper(
+            new String[] {
+                adbpath,
+                "-s", deviceSerial,
+                "shell",
+                "sh " + destination + ";exit $?"
+            },
+            false
+        );
+
+    String stdout = command.getStdOut();
+    String stderr = command.getStdErr();
+
+    checkRootScriptResult(
+        shell.getName(),
+        command.getStatus(),
+        stdout,
+        stderr
+    );
+
+    return stdout;
+    }
+
+    static void checkRootScriptResult(
+            String scriptName,
+            int exitStatus,
+            String stdout,
+            String stderr) throws AdbException {
+
+        boolean installationCompleted =
+            "rootit2".equals(scriptName)
+            && stdout.lines().anyMatch(
+                line -> "FT_ROOT_INSTALL_OK".equals(line.trim())
+            );
+
+        if (stdout.contains("FTError")
+                || stderr.contains("FTError")
+                || (exitStatus != 0 && !installationCompleted)) {
+
+            throw new AdbException(
+                "Shell script '" + scriptName
+                + "' failed:\n"
+                + stdout + "\n" + stderr
+            );
+        }
+    }
+
 	public static String runRoot(FTShell shell) throws Exception {
 		return runRoot(shell,true);
 	}
-	
+
 	public static String runRoot(FTShell shell,boolean logging) throws Exception {
 		FTShell s=new FTShell("sysrun");
 		s.save();
@@ -440,7 +873,7 @@ public class AdbUtility  {
 			return "none";
 		}
 	}
-	
+
 	public static boolean isConnected() {
 		try {
 			log.debug("Testing if device is connected");
@@ -497,7 +930,7 @@ public class AdbUtility  {
 		catch (Exception e) {}
 		return v.elements();
 	}
-	
+
 	public static long rawBackup(String source, String destination) {
 		String md5source = getMD5(source);
 		String result="";
@@ -519,7 +952,7 @@ public class AdbUtility  {
 		if (!md5source.equals(md5destination)) return 0L;
 		return transferred;
 	}
-	
+
 	public static long getSizeOf(String source) {
 		String result = "";
 		try {
@@ -550,7 +983,7 @@ public class AdbUtility  {
 			return "";
 		}
 	}
-	
+
 	public static void antiRic() {
 		try {
 			Scanner scan = new Scanner(AdbUtility.run("ps"));
