@@ -7,6 +7,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.jar.JarFile;
 
+import org.flashtool.flashsystem.FirmwareIdentity;
 import org.flashtool.gui.TARestore;
 import org.flashtool.gui.tools.FtfFilter;
 import org.flashtool.system.DeviceEntry;
@@ -18,6 +19,9 @@ import lombok.extern.slf4j.Slf4j;
 public class TreeDevices {
 
 	  private List<TreeDevice> devices;
+
+      private final List<String> legacyFirmwareWarnings =
+        new LinkedList<String>();
 	  String devicefilter = "";
 
 	  public TreeDevices(String srcFolder) {
@@ -27,14 +31,41 @@ public class TreeDevices {
 		  for(int i = 0; i < chld.length; i++) {
 				try {
 					JarFile jf = new JarFile(chld[i]);
-					String model = jf.getManifest().getMainAttributes().getValue("device");
-					DeviceEntry ent = Devices.getDeviceFromVariant(model);
+
+                    FirmwareIdentity identity = FirmwareIdentity.read(jf);
+
+                    String model = identity.getManifestDevice();
+
+                    String registeredVariant = identity.getRegisteredVariant(
+                        variant -> Devices.getDeviceFromVariant(variant) != null
+                    );
+
+                    DeviceEntry ent = registeredVariant == null
+                        ? null
+                        : Devices.getDeviceFromVariant(registeredVariant);
 
                     if (ent == null) {
-                        log.warn(
-                            "Ignoring firmware bundle " + chld[i].getName()
-                            + ": unrecognised device identifier '" + model + "'"
-                        );
+
+                        if (!identity.getLegacyCandidates().isEmpty()) {
+
+                            String warning =
+                                "Legacy firmware bundle " + chld[i].getName()
+                                + ": historical device identifier '" + model + "'"
+                                + "; candidate variants: "
+                                + identity.getLegacyCandidates()
+                                + "; exact firmware variant requires verification";
+
+                            legacyFirmwareWarnings.add(warning);
+
+                            log.warn(warning);
+
+                        } else {
+
+                            log.warn(
+                                "Ignoring firmware bundle " + chld[i].getName()
+                                + ": unrecognised device identifier '" + model + "'"
+                            );
+                        }
                     }
 
                     if (ent!=null) {
@@ -54,6 +85,12 @@ public class TreeDevices {
 				}
 			}
 	  }
+
+      public List<String> getLegacyFirmwareWarnings() {
+            return Collections.unmodifiableList(
+                legacyFirmwareWarnings
+            );
+        }
 
 	  public void setDeviceFilter(String id) {
 		  devicefilter = id;

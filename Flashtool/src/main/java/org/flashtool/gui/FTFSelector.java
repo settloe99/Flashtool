@@ -60,6 +60,7 @@ public class FTFSelector extends Dialog {
 	private Combo comboUSBBuffer;
 	private Text textFilter;
 	private Label lblFirmwares;
+    private Button btnLegacyFirmware;
 	private Table tableContent;
 	private TableViewer tableViewerContent;
 	private Button btnCancel;
@@ -74,7 +75,7 @@ public class FTFSelector extends Dialog {
 	private Composite compositeExcludeTA;
 	private Button btnFilter;
 	private FormData fd_compositeExclude;
-	
+
 	public FTFSelector(Shell parent, int style) {
 		super(parent, style);
 		setText("Firmware selector");
@@ -83,14 +84,14 @@ public class FTFSelector extends Dialog {
 	public Object open(String pathname, String ftfname) {
 
 		createContents();
-		
+
 		btnFlash = new Button(shlFirmwareSelector, SWT.NONE);
 		FormData fd_btnFlash = new FormData();
-		
+
 		fd_btnFlash.bottom = new FormAttachment(100, -10);
 		btnFlash.setLayoutData(fd_btnFlash);
 		btnFlash.setText("Flash");
-		
+
 		btnCancel = new Button(shlFirmwareSelector, SWT.NONE);
 		FormData fd_btnCancel = new FormData();
 		fd_btnCancel.right = new FormAttachment(100, -10);
@@ -98,7 +99,7 @@ public class FTFSelector extends Dialog {
 		fd_btnFlash.right = new FormAttachment(btnCancel, -6);
 		btnCancel.setLayoutData(fd_btnCancel);
 		btnCancel.setText("Cancel");
-		
+
 		feedContent(pathname, ftfname);
 		setProviders();
 		setListeners();
@@ -120,13 +121,13 @@ public class FTFSelector extends Dialog {
 	}
 
 	private void createContents() {
-		
+
 		// Creation du Shell
 		shlFirmwareSelector = new Shell(getParent(), getStyle());
 		shlFirmwareSelector.setSize(714, 520);
 		shlFirmwareSelector.setText("Firmware Selector");
 		shlFirmwareSelector.setLayout(new FormLayout());
-		
+
 		// Search bar
 		compositeSearch = new Composite(shlFirmwareSelector, SWT.NONE);
 		FormData fd_compositeSearch = new FormData();
@@ -136,21 +137,21 @@ public class FTFSelector extends Dialog {
 		fd_compositeSearch.bottom = new FormAttachment(0, 50);
 		compositeSearch.setLayoutData(fd_compositeSearch);
 		compositeSearch.setLayout(new GridLayout(3, false));
-		
+
 		Label lblSourceFolder = new Label(compositeSearch, SWT.NONE);
 		lblSourceFolder.setLayoutData(new GridData(SWT.RIGHT, SWT.CENTER, false, false, 1, 1));
 		lblSourceFolder.setText("Source folder : ");
-		
+
 		textSourceFolder = new Text(compositeSearch, SWT.BORDER);
 		textSourceFolder.setEditable(false);
 		GridData gd_textSourceFolder = new GridData(SWT.FILL, SWT.CENTER, false, false, 1, 1);
 		gd_textSourceFolder.widthHint = 517;
 		textSourceFolder.setLayoutData(gd_textSourceFolder);
-		
+
 		btnSourcefolder = new Button(compositeSearch, SWT.NONE);
 		btnSourcefolder.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false, 1, 1));
 		btnSourcefolder.setText(" ... ");
-		
+
 		// Settings bar
 		compositeSettings = new Composite(shlFirmwareSelector, SWT.NONE);
 		FormData fd_compositeSettings = new FormData();
@@ -160,20 +161,20 @@ public class FTFSelector extends Dialog {
 		fd_compositeSettings.bottom = new FormAttachment(100, -10);
 		compositeSettings.setLayoutData(fd_compositeSettings);
 		compositeSettings.setLayout(new GridLayout(6, false));
-		
-		
+
+
 		btnCheckSimulate = new Button(compositeSettings, SWT.CHECK);
 		btnCheckSimulate.setText("Simulate");
 		new Label(compositeSettings, SWT.NONE);
-		
+
 		btnCheckFinal = new Button(compositeSettings, SWT.CHECK);
 		btnCheckFinal.setText("Disable final verification");
 		new Label(compositeSettings, SWT.NONE);
-		
+
 		lblUSBBuffer = new Label(compositeSettings, SWT.NONE);
 		lblUSBBuffer.setLayoutData(new GridData(SWT.RIGHT, SWT.CENTER, false, false, 1, 1));
 		lblUSBBuffer.setText("USB buffer");
-		
+
 		comboUSBBuffer = new Combo(compositeSettings, SWT.READ_ONLY);
 		comboUSBBuffer.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, true, false, 1, 1));
 
@@ -183,36 +184,75 @@ public class FTFSelector extends Dialog {
 		fd_compositeFirmwares.bottom = new FormAttachment(compositeSettings, -6);
 		fd_compositeFirmwares.left = new FormAttachment(0, 10);
 		compositeFirmwares.setLayoutData(fd_compositeFirmwares);
-		
+
 		Composite compositeFilter = new Composite(shlFirmwareSelector, SWT.NONE);
 		fd_compositeFirmwares.top = new FormAttachment(compositeFilter, 6);
-		
+
 		lblFirmwares = new Label(compositeFirmwares, SWT.NONE);
 		lblFirmwares.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, true, false, 1, 1));
 		lblFirmwares.setText("Firmwares");
-		
+
 		treeViewerFirmwares = new TreeViewer(compositeFirmwares, SWT.BORDER);
 		treeFirmwares = treeViewerFirmwares.getTree();
 		GridData gd_treeFirmwares = new GridData(SWT.FILL, SWT.FILL, true, true, 1, 1);
 		gd_treeFirmwares.widthHint = 118;
-		treeFirmwares.setLayoutData(gd_treeFirmwares);
+
+        treeFirmwares.setLayoutData(gd_treeFirmwares);
+
+        btnLegacyFirmware = new Button(
+            compositeFirmwares, SWT.PUSH
+        );
+
+        btnLegacyFirmware.setLayoutData(
+            new GridData(SWT.FILL, SWT.CENTER, true, false)
+        );
+
+        btnLegacyFirmware.setText("Unresolved firmware (0)");
+        btnLegacyFirmware.setEnabled(false);
+
+        btnLegacyFirmware.addSelectionListener(
+            new SelectionAdapter() {
+
+                @Override
+                public void widgetSelected(SelectionEvent e) {
+
+                    if (firms == null ||
+                            firms.getLegacyFirmwareWarnings().isEmpty()) {
+                        return;
+                    }
+
+                    WidgetTask.openOKBox(
+                        shlFirmwareSelector,
+                        "The following legacy firmware bundles "
+                        + "require further identification.\n\n"
+                        + String.join(
+                            "\n\n",
+                            firms.getLegacyFirmwareWarnings()
+                        )
+                        + "\n\nThese bundles are not available "
+                        + "for flashing."
+                    );
+                }
+            }
+        );
+
 		compositeFilter.setLayout(new GridLayout(3, false));
 		FormData fd_compositeFilter = new FormData();
 		fd_compositeFilter.top = new FormAttachment(compositeSearch, 6);
 		fd_compositeFilter.right = new FormAttachment(100, -182);
 		fd_compositeFilter.left = new FormAttachment(0, 182);
 		compositeFilter.setLayoutData(fd_compositeFilter);
-		
+
 		Label lblFilter = new Label(compositeFilter, SWT.NONE);
 		lblFilter.setText("Device filter : ");
-		
+
 		textFilter = new Text(compositeFilter, SWT.BORDER);
 		textFilter.setEditable(false);
 		textFilter.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 1, 1));
-		
+
 		btnFilter = new Button(compositeFilter, SWT.NONE);
 		btnFilter.setText("Clear filter");
-		
+
 		Composite compositeContent = new Composite(shlFirmwareSelector, SWT.NONE);
 		fd_compositeFirmwares.right = new FormAttachment(compositeContent, -6);
 		compositeContent.setLayout(new GridLayout(1, false));
@@ -221,15 +261,15 @@ public class FTFSelector extends Dialog {
 		fd_compositeContent.top = new FormAttachment(compositeFilter, 6);
 		fd_compositeContent.left = new FormAttachment(0, 225);
 		compositeContent.setLayoutData(fd_compositeContent);
-		
+
 		Label lblContent = new Label(compositeContent, SWT.NONE);
 		lblContent.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, true, false, 1, 1));
 		lblContent.setText("Content");
-		
+
 		tableViewerContent = new TableViewer(compositeContent, SWT.BORDER | SWT.FULL_SELECTION);
 		tableContent = tableViewerContent.getTable();
 		tableContent.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 1, 1));
-		
+
 		Composite compositeWipe = new Composite(shlFirmwareSelector, SWT.NONE);
 		fd_compositeContent.right = new FormAttachment(compositeWipe, -6);
 		compositeWipe.setLayout(new GridLayout(1, false));
@@ -238,38 +278,38 @@ public class FTFSelector extends Dialog {
 		fd_compositeWipe.top = new FormAttachment(compositeFilter, 6);
 		fd_compositeWipe.left = new FormAttachment(0, 401);
 		compositeWipe.setLayoutData(fd_compositeWipe);
-		
+
 		Label lblWipe = new Label(compositeWipe, SWT.NONE);
 		lblWipe.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false, 1, 1));
 		lblWipe.setText("Wipe");
-		
+
 		Composite compositeExclude = new Composite(shlFirmwareSelector, SWT.NONE);
 		fd_compositeWipe.right = new FormAttachment(compositeExclude, -6);
-		
+
 		Label lblNewLabel = new Label(compositeWipe, SWT.NONE);
 		lblNewLabel.setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, false, false, 1, 1));
 		lblNewLabel.setText("Sin");
-		
+
 		ScrolledComposite scrolledCompositeWipe = new ScrolledComposite(compositeWipe, SWT.BORDER | SWT.H_SCROLL | SWT.V_SCROLL);
 		GridData gd_scrolledCompositeWipe = new GridData(SWT.FILL, SWT.FILL, true, false, 1, 1);
 		gd_scrolledCompositeWipe.heightHint = 100;
 		scrolledCompositeWipe.setLayoutData(gd_scrolledCompositeWipe);
-		
+
 		compositeWipeContent = new Composite(scrolledCompositeWipe, SWT.NONE);
 		compositeWipeContent.setLayout(new GridLayout(1, false));
 		compositeWipeContent.setSize(compositeWipe.computeSize(SWT.DEFAULT, SWT.DEFAULT));
 
 		scrolledCompositeWipe.setContent(compositeWipeContent);
-		
+
 		Label lblWipeMiscTA = new Label(compositeWipe, SWT.NONE);
 		lblWipeMiscTA.setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, false, false, 1, 1));
 		lblWipeMiscTA.setText("Misc TA");
-		
+
 		ScrolledComposite scrolledCompositeWipeTA = new ScrolledComposite(compositeWipe, SWT.BORDER | SWT.H_SCROLL | SWT.V_SCROLL);
 		GridData gd_scrolledCompositeWipeTA = new GridData(SWT.FILL, SWT.FILL, false, true, 1, 1);
 		gd_scrolledCompositeWipeTA.heightHint = 80;
 		scrolledCompositeWipeTA.setLayoutData(gd_scrolledCompositeWipeTA);
-		
+
 		compositeWipeTA = new Composite(scrolledCompositeWipeTA, SWT.NONE);
 		compositeWipeTA.setLayout(new GridLayout(1, false));
 		scrolledCompositeWipeTA.setContent(compositeWipeTA);
@@ -280,37 +320,37 @@ public class FTFSelector extends Dialog {
 		fd_compositeExclude.right = new FormAttachment(100, -10);
 		fd_compositeExclude.bottom = new FormAttachment(compositeSettings, -6);
 		compositeExclude.setLayoutData(fd_compositeExclude);
-		
+
 		Label lblExclude = new Label(compositeExclude, SWT.NONE);
 		lblExclude.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 1, 1));
 		lblExclude.setText("Exclude");
-		
+
 		Label lblNewLabel_1 = new Label(compositeExclude, SWT.NONE);
 		lblNewLabel_1.setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, false, false, 1, 1));
 		lblNewLabel_1.setText("Sin");
-		
+
 		ScrolledComposite scrolledCompositeExclude = new ScrolledComposite(compositeExclude, SWT.BORDER | SWT.H_SCROLL | SWT.V_SCROLL);
 		GridData gd_scrolledCompositeExclude = new GridData(SWT.FILL, SWT.FILL, true, false, 1, 1);
 		gd_scrolledCompositeExclude.heightHint = 100;
 		scrolledCompositeExclude.setLayoutData(gd_scrolledCompositeExclude);
-		
+
 		compositeExcludeContent = new Composite(scrolledCompositeExclude, SWT.NONE);
 		GridLayout layoutExclude = new GridLayout();
         layoutExclude.numColumns = 1;
         compositeExcludeContent.setLayout(layoutExclude);
-        compositeExcludeContent.setSize(compositeExcludeContent.computeSize(SWT.DEFAULT, SWT.DEFAULT));				
+        compositeExcludeContent.setSize(compositeExcludeContent.computeSize(SWT.DEFAULT, SWT.DEFAULT));
 		compositeExcludeContent.setSize(compositeExcludeContent.computeSize(SWT.DEFAULT, SWT.DEFAULT));
 		scrolledCompositeExclude.setContent(compositeExcludeContent);
-		
+
 		Label lblNewLabel_2 = new Label(compositeExclude, SWT.NONE);
 		lblNewLabel_2.setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, false, false, 1, 1));
 		lblNewLabel_2.setText("Misc TA");
-		
+
 		ScrolledComposite scrolledCompositeExcludeTA = new ScrolledComposite(compositeExclude, SWT.BORDER | SWT.H_SCROLL | SWT.V_SCROLL);
 		GridData gd_scrolledCompositeExcludeTA = new GridData(SWT.FILL, SWT.FILL, false, true, 1, 1);
 		gd_scrolledCompositeExcludeTA.heightHint = 80;
 		scrolledCompositeExcludeTA.setLayoutData(gd_scrolledCompositeExcludeTA);
-		
+
 		compositeExcludeTA = new Composite(scrolledCompositeExcludeTA, SWT.NONE);
 		compositeExcludeTA.setLayout(new GridLayout(1, false));
 		scrolledCompositeExcludeTA.setContent(compositeExcludeTA);
@@ -323,21 +363,42 @@ public class FTFSelector extends Dialog {
 		comboUSBBuffer.select(3);
 		maxbuffer=comboUSBBuffer.getSelectionIndex();
 	}
-	
-	public void updateContent(boolean folderchange) {
-		if (folderchange) {
-			firms = new TreeDevices(textSourceFolder.getText());
-			textFilter.setText("");
-			treeViewerFirmwares.setInput(firms);
-			btnFlash.setEnabled(false);
-			btnCheckFinal.setEnabled(false);
-			btnCheckFinal.setSelection(false);
-		}
-		treeViewerFirmwares.refresh();
-		tableViewerContent.setInput(currentfirm);
-		tableViewerContent.refresh();
-		updateCheckBoxes();
-	}
+
+    public void updateContent(boolean folderchange) {
+
+        if (folderchange) {
+
+            currentfirm = null;
+            result = null;
+
+            firms = new TreeDevices(
+                textSourceFolder.getText()
+            );
+
+            textFilter.setText("");
+            treeViewerFirmwares.setInput(firms);
+
+            int unresolvedCount =
+                firms.getLegacyFirmwareWarnings().size();
+
+            btnLegacyFirmware.setText(
+                "Unresolved firmware (" + unresolvedCount + ")"
+            );
+
+            btnLegacyFirmware.setEnabled(
+                unresolvedCount > 0
+            );
+
+            btnFlash.setEnabled(false);
+            btnCheckFinal.setEnabled(false);
+            btnCheckFinal.setSelection(false);
+        }
+
+        treeViewerFirmwares.refresh();
+        tableViewerContent.setInput(currentfirm);
+        tableViewerContent.refresh();
+        updateCheckBoxes();
+    }
 
 	public void updateCheckBoxes() {
 		Control[] ctl = compositeWipeContent.getChildren();
@@ -368,7 +429,7 @@ public class FTFSelector extends Dialog {
 		compositeExcludeTA.layout();
 
 		if (currentfirm!=null) {
-	
+
 		    Iterator<Category> wipe = result.getMeta().getWipe().iterator();
 		    while (wipe.hasNext()) {
 				Category categ = wipe.next();
@@ -405,11 +466,11 @@ public class FTFSelector extends Dialog {
 					}
 				});
 		    }
-		    
+
 			Iterator<Category> exclude = result.getMeta().getExclude().iterator();
 		    while (exclude.hasNext()) {
 				Category categ = exclude.next();
-				//if (!(categ.isSin() || categ.isBootDelivery())) continue; 
+				//if (!(categ.isSin() || categ.isBootDelivery())) continue;
 				Button btnExclude = null;
 				if (categ.isTa()) {
 					btnExclude = new Button(compositeExcludeTA, SWT.CHECK);
@@ -457,14 +518,14 @@ public class FTFSelector extends Dialog {
 
 	}
 	public void setListeners() {
-		
+
 		shlFirmwareSelector.addListener(SWT.Close, new Listener() {
 		      public void handleEvent(Event event) {
 					result = null;
 					shlFirmwareSelector.dispose();
 		      }
 		    });
-		
+
 		btnSourcefolder.addSelectionListener(new SelectionAdapter() {
 			@Override
 			public void widgetSelected(SelectionEvent e) {
@@ -508,7 +569,7 @@ public class FTFSelector extends Dialog {
 				shlFirmwareSelector.dispose();
 			}
 		});
-		
+
 		treeFirmwares.addListener(SWT.Selection, new Listener() {
 		      public void handleEvent(Event e) {
 		    	  if (treeFirmwares.getSelectionCount()==0) {
