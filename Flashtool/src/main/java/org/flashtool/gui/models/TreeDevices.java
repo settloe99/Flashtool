@@ -29,14 +29,22 @@ public class TreeDevices {
 					JarFile jf = new JarFile(chld[i]);
 					String model = jf.getManifest().getMainAttributes().getValue("device");
 					DeviceEntry ent = Devices.getDeviceFromVariant(model);
-					if (ent!=null) {
+
+                    if (ent == null) {
+                        log.warn(
+                            "Ignoring firmware bundle " + chld[i].getName()
+                            + ": unrecognised device identifier '" + model + "'"
+                        );
+                    }
+
+                    if (ent!=null) {
 						if (contains(ent.getId())) {
 							TreeDevice dev = get(ent.getId());
 							dev.addVariant(chld[i],jf);
 						}
 						else {
 							TreeDevice dev=new TreeDevice(ent.getId(),ent.getName(),chld[i],jf);
-							devices.add(dev);							
+							devices.add(dev);
 						}
 					}
 					jf.close();
@@ -50,7 +58,7 @@ public class TreeDevices {
 	  public void setDeviceFilter(String id) {
 		  devicefilter = id;
 	  }
-	 
+
 	  public List<TreeDevice> getContent() {
 		  LinkedList<TreeDevice> filtereddevices = new LinkedList<TreeDevice>();
 		  if (devicefilter.length()>0) {
@@ -75,18 +83,18 @@ public class TreeDevices {
 		  Iterator<TreeDevice> idev = devices.iterator();
 		  while (idev.hasNext()) {
 			  TreeDevice dev = idev.next();
-			  if (dev.getDevice().equals(devid)) return true; 
+			  if (dev.getDevice().equals(devid)) return true;
 		  }
 		  return false;
 	  }
-	  
+
 	  public TreeDevice get(String devid) {
 		  Iterator<TreeDevice> idev = devices.iterator();
 		  while (idev.hasNext()) {
 			  TreeDevice dev = idev.next();
-			  if (dev.getDevice().equals(devid)) return dev; 
+			  if (dev.getDevice().equals(devid)) return dev;
 		  }
-		  return null;		  
+		  return null;
 	  }
-	  
+
 }

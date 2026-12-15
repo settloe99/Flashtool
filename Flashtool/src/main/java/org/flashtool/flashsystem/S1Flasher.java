@@ -68,19 +68,19 @@ public class S1Flasher implements Flasher {
     		return currentdevice;
     	return _bundle.getDevice();
     }
-    
+
     public void enableFinalVerification() throws X10FlashException,IOException {
     	loaderConfig &= 0xFFFFFFFE;
     	log.info("Enabling final verification");
     	setLoaderConfiguration();
     }
-    
+
     public void disableFinalVerification() throws X10FlashException,IOException {
     	loaderConfig |= 0x1;
     	log.info("Disabling final verification");
     	setLoaderConfiguration();
     }
-    
+
     public void enableEraseBeforeWrite() throws X10FlashException,IOException {
     	loaderConfig &= 0xFFFFFFFD;
     	log.info("Enabling erase before write");
@@ -92,7 +92,7 @@ public class S1Flasher implements Flasher {
     	log.info("Disabling erase before write");
     	setLoaderConfiguration();
     }
-    
+
     public void setLoaderConfiguration() throws X10FlashException,IOException {
     	byte[] data = BytesUtil.concatAll(BytesUtil.intToBytes(1, 2, false), BytesUtil.intToBytes(loaderConfig, 4, false));
     	if (!_bundle.simulate()) {
@@ -112,13 +112,13 @@ public class S1Flasher implements Flasher {
     		cmd.send(S1Command.CMD25,data,false);
     	}
     }
-    
+
     public void setFlashTimestamp() throws IOException,X10FlashException {
 	  	String result = ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
 	  	TAUnit tau = new TAUnit(0x00002725, BytesUtil.concatAll(result.getBytes(), new byte[] {0x00}));
 	  	sendTAUnit(tau);
     }
-    
+
     public void setFlashState(boolean ongoing) throws IOException,X10FlashException
     {
 	    	if (ongoing) {
@@ -219,7 +219,7 @@ public class S1Flasher implements Flasher {
 		    			if(Streams.readFully(inputStream, buff)!=3){
 		    				throw new X10FlashException("Not enough data to read Uint32 when decoding command");
 		    			}
-		    			
+
 		    			byte[] unitbuff = Bytes.concat(new byte[] { (byte)j }, buff);
 		    			long unit = ByteBuffer.wrap(unitbuff).getInt() & 0xFFFFFFFF;
 		    			long unitdatalen = decodeUint32(inputStream);
@@ -259,7 +259,7 @@ public class S1Flasher implements Flasher {
     		log.error("Error dumping TA. Aborted");
     	}
     }
-    
+
     private long decodeUint32(InputStream inputStream) throws IOException, X10FlashException {
     	byte[] buff = new byte[4];
     	if (Streams.readFully(inputStream, buff) != 4)
@@ -269,8 +269,8 @@ public class S1Flasher implements Flasher {
     	long longval = ByteBuffer.wrap(buff).getInt();
     	return  longval & 0xFFFFFFFF;
     }
-    
-    
+
+
     private void processHeader(SinFile sin) throws X10FlashException {
     	try {
     		log.info("    Checking header");
@@ -282,7 +282,7 @@ public class S1Flasher implements Flasher {
     		throw new X10FlashException("Error in processHeader : "+ioe.getMessage());
     	}
     }
-     
+
     private void uploadImage(SinFile sin) throws X10FlashException {
     	try {
     		log.info("Processing "+sin.getName());
@@ -325,7 +325,7 @@ public class S1Flasher implements Flasher {
 			String device = WidgetTask.openDeviceSelector(_curshell);
 			if (device.length()>0) {
 				ent = new DeviceEntry(device);
-				loader = ent.getLoader();				
+				loader = ent.getLoader();
 			}
 		}
     	return loader;
@@ -351,7 +351,7 @@ public class S1Flasher implements Flasher {
 				sin.setChunkSize(0x1000);
 			uploadImage(sin);
 			if (!_bundle.simulate()) {
-				USBFlash.readS1Reply();		
+				USBFlash.readS1Reply();
 			}
 		}
     	else log.warn("No loader found or set manually. Skipping loader");
@@ -415,7 +415,7 @@ public class S1Flasher implements Flasher {
     	}
     	taopen = true;
     }
-    
+
     public void closeTA() throws X10FlashException, IOException{
     	if (taopen) {
     		log.info("Closing TA partition");
@@ -430,7 +430,7 @@ public class S1Flasher implements Flasher {
 		log.info("Parsing boot delivery");
 		XMLBootDelivery xml = _bundle.getXMLBootDelivery();
 		Vector<XMLBootConfig> found = new Vector<XMLBootConfig>();
-		if (!_bundle.simulate()) {    			
+		if (!_bundle.simulate()) {
     		Enumeration<XMLBootConfig> e = xml.getBootConfigs();
     		while (e.hasMoreElements()) {
     			// We get matching bootconfig from all configs
@@ -470,7 +470,7 @@ public class S1Flasher implements Flasher {
 		found.get(found.size()-1).setFolder(_bundle.getBootDelivery().getFolder());
 		return found.get(found.size()-1);
     }
-    
+
     public void sendBootDelivery() throws FileNotFoundException, IOException,X10FlashException, JDOMException, TAFileParseException, SinFileException {
     	try {
     		if (bc!=null) {
@@ -545,7 +545,7 @@ public class S1Flasher implements Flasher {
 			e.printStackTrace();
 		}
     }
-    
+
     public void getDevInfo() throws IOException, X10FlashException {
     	openTA(2);
     	cmd.send(S1Command.CMD12, S1Command.TA_MODEL, false);
@@ -563,7 +563,7 @@ public class S1Flasher implements Flasher {
     	log.info(info);
     	closeTA();
     }
-    
+
 
     public boolean checkScript() {
     	try {
@@ -605,7 +605,7 @@ public class S1Flasher implements Flasher {
     	DeviceEntry dev = Devices.getDeviceFromVariant(getCurrentDevice());
     	return dev.getFlashScript(_bundle.getVersion(), getCurrentDevice());
     }
-  
+
     public void runScript() {
     	try {
     		TextFile tf = new TextFile(getFlashScript(),"ISO8859-1");
@@ -647,7 +647,7 @@ public class S1Flasher implements Flasher {
     						if (file!=null) {
     	    					SinFile sin =new SinFile(new File(file));
     	    					sin.setChunkSize(maxS1packetsize);
-    	    					this.uploadImage(sin);						
+                                this.uploadImage(sin);
     						}
         					else {
         						log.warn(param + " is excluded from bundle");
@@ -729,7 +729,7 @@ public class S1Flasher implements Flasher {
     	}
     }
 
-    public void sendPartition() throws FileNotFoundException, IOException, X10FlashException, SinFileException {		
+    public void sendPartition() throws FileNotFoundException, IOException, X10FlashException, SinFileException {
     	Iterator<Category> e = _bundle.getMeta().getAllEntries(true).iterator();
     	while (e.hasNext()) {
     		Category c = e.next();
@@ -777,17 +777,17 @@ public class S1Flasher implements Flasher {
     		setLoaderConfiguration("00,01,00,00,00,01");
     		SinFile sinsecro = new SinFile(new File(secro.getAbsolutePath()));
     		sinsecro.setChunkSize(maxS1packetsize);
-    		uploadImage(sinsecro);    		
+            uploadImage(sinsecro);
     		setLoaderConfiguration("00,01,00,00,00,00");
     	}
     }
-    
+
     public boolean isBoot(String sinfile) throws SinFileException {
 		org.flashtool.parsers.sin.SinFile sin = new org.flashtool.parsers.sin.SinFile(new File(sinfile));
 		if (sin.getName().toUpperCase().contains("BOOT")) return true;
 		return sin.getType()=="BOOT";
     }
-    
+
     public void sendSoftware() throws FileNotFoundException, IOException, X10FlashException, SinFileException {
     	openTA(2);
     	Iterator<Category> e = _bundle.getMeta().getAllEntries(true).iterator();
@@ -849,7 +849,7 @@ public class S1Flasher implements Flasher {
     	}
     	closeTA();
     }
- 
+
     public void oldFlashEngine() {
     	try {
     		if (_bundle.hasCmd25()) {
@@ -880,7 +880,7 @@ public class S1Flasher implements Flasher {
     public Bundle getBundle() {
     	return _bundle;
     }
-    
+
     public boolean open() {
     	return open(_bundle.simulate());
     }
@@ -930,7 +930,7 @@ public class S1Flasher implements Flasher {
 			cmd01string = cmd.getLastReply().getDataString();
 			log.debug(cmd01string);
 			phoneprops.update(cmd01string);
-			if (getPhoneProperty("ROOTING_STATUS")==null) phoneprops.setProperty("ROOTING_STATUS", "UNROOTABLE"); 
+			if (getPhoneProperty("ROOTING_STATUS")==null) phoneprops.setProperty("ROOTING_STATUS", "UNROOTABLE");
 			if (phoneprops.getProperty("VER").startsWith("r"))
 				phoneprops.setProperty("ROOTING_STATUS", "ROOTED");
     	}
@@ -961,7 +961,7 @@ public class S1Flasher implements Flasher {
     	this.sendTAUnit(unit);
     	this.closeTA();
     }
-    
+
     public boolean open(boolean simulate) {
     	if (simulate) return true;
     	LogProgress.initProgress(_bundle.getMaxLoaderProgress());
@@ -989,7 +989,11 @@ public class S1Flasher implements Flasher {
 		    getDevInfo();
 			if (_bundle.getDevice()!=null) {
 				if (_bundle.getDevice().length()>0 && !currentdevice.equals(_bundle.getDevice())) {
-						log.error("The bundle does not match the connected device");
+						log.error(
+                            "The bundle does not match the connected device. "
+                            + "Firmware model: " + _bundle.getDevice()
+                            + "; connected device: " + currentdevice
+                        );
 						close();
 						found = false;
 				}
@@ -1012,7 +1016,7 @@ public class S1Flasher implements Flasher {
     public String getIMEI() {
 		return phoneprops.getProperty("IMEI");
 	}
-	
+
 	public String getRootingStatus() {
 		return phoneprops.getProperty("ROOTING_STATUS");
 	}
