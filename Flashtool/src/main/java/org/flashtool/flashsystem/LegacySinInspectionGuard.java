@@ -161,6 +161,11 @@ public final class LegacySinInspectionGuard {
                 "Insufficient SIN data blocks."
             );
 
+            require(
+                totalData == fileSize - headerLength,
+                "SIN contains unaccounted payload bytes."
+            );
+
             int certificateLength = input.readInt();
 
             require(
@@ -172,7 +177,7 @@ public final class LegacySinInspectionGuard {
                 input.getFilePointer() + certificateLength;
 
             require(
-                certificateEnd <= headerLength
+                certificateEnd == headerLength
                     && certificateEnd + 16 <= fileSize,
                 "Invalid SIN certificate or partition data."
             );

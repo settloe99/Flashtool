@@ -363,6 +363,105 @@ public class FTFSelector extends Dialog {
 		maxbuffer=comboUSBBuffer.getSelectionIndex();
 	}
 
+    private String formatSinInspection(
+            FirmwareInspectionService.InspectionResult result) {
+
+        StringBuilder report = new StringBuilder();
+
+        report.append("SIN payload integrity: Passed\n");
+
+        report.append("Components verified: ")
+            .append(result.sinComponents().size())
+            .append("\n");
+
+        report.append("Data blocks verified: ")
+            .append(result.totalBlocksVerified())
+            .append("\n");
+
+        report.append("Payload bytes verified: ")
+            .append(result.totalBytesVerified())
+            .append("\n");
+
+        report.append("Unique certificates: ")
+            .append(result.uniqueCertificates())
+            .append("\n\n");
+
+        var certificates = new java.util.LinkedHashMap<
+            String,
+            org.flashtool.flashsystem.SinCertificateInspector.CertificateInfo
+        >();
+
+        log.info("=== SIN component inspection ===");
+
+        for (var component : result.sinComponents()) {
+
+            var certificate = component.certificate();
+            var integrity = component.integrity();
+
+            certificates.putIfAbsent(
+                certificate.sha256Fingerprint(),
+                certificate
+            );
+
+            log.info(
+                component.filename()
+                + ": "
+                + integrity.blocksVerified()
+                + " blocks verified, "
+                + integrity.bytesVerified()
+                + " bytes verified, "
+                + certificate.subject()
+            );
+        }
+
+        for (var certificate : certificates.values()) {
+
+            report.append(certificate.subject())
+                .append("\n");
+
+            report.append("Issuer: ")
+                .append(certificate.issuer())
+                .append("\n\n");
+
+            log.info("Certificate subject: "
+                + certificate.subject());
+
+            log.info("Certificate issuer: "
+                + certificate.issuer());
+
+            log.info("Certificate serial: "
+                + certificate.serialNumber());
+
+            log.info("Certificate valid from: "
+                + certificate.validFrom());
+
+            log.info("Certificate valid until: "
+                + certificate.validUntil());
+
+            log.info("Certificate public key: "
+                + certificate.publicKeyAlgorithm()
+                + " " + certificate.publicKeyBits()
+                + " bits");
+
+            log.info("Certificate signature algorithm: "
+                + certificate.certificateSignatureAlgorithm());
+
+            log.info("Certificate SHA-256 fingerprint: "
+                + certificate.sha256Fingerprint());
+
+            log.info("Firmware signature length: "
+                + certificate.firmwareSignatureLength()
+                + " bytes");
+        }
+
+        report.append(
+            "Full certificate details are available "
+            + "in the Flashtool log.\n\n"
+        );
+
+        return report.toString();
+    }
+
     private void inspectLegacyFirmware() {
 
         if (firms == null ||
@@ -500,6 +599,8 @@ public class FTFSelector extends Dialog {
 
                 + "Fingerprint: "
                 + properties.getFingerprint() + "\n\n"
+
+                + formatSinInspection(result)
 
                 + "Firmware authenticity: Unverified\n"
                 + "Flashing authorisation: Not granted\n\n"

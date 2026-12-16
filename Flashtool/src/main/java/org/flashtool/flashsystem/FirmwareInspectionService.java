@@ -10,6 +10,11 @@ import java.util.List;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.zip.CRC32;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.zip.CheckedInputStream;
 
 import org.flashtool.parsers.sin.SinFile;
 
@@ -26,10 +31,40 @@ public final class FirmwareInspectionService {
     private FirmwareInspectionService() {
     }
 
+    public record SinComponentResult(
+        String filename,
+        SinCertificateInspector.CertificateInfo certificate,
+        SinIntegrityInspector.IntegrityResult integrity
+    ) {
+    }
+
     public record InspectionResult(
         String manifestDevice,
-        FirmwareBuildProperties buildProperties
+        FirmwareBuildProperties buildProperties,
+        List<SinComponentResult> sinComponents
     ) {
+        public InspectionResult {
+            sinComponents = List.copyOf(sinComponents);
+        }
+
+        public long totalBlocksVerified() {
+            return sinComponents.stream()
+                .mapToLong(c -> c.integrity().blocksVerified())
+                .sum();
+        }
+
+        public long totalBytesVerified() {
+            return sinComponents.stream()
+                .mapToLong(c -> c.integrity().bytesVerified())
+                .sum();
+        }
+
+        public long uniqueCertificates() {
+            return sinComponents.stream()
+                .map(c -> c.certificate().sha256Fingerprint())
+                .distinct()
+                .count();
+        }
     }
 
     public static InspectionResult inspect(Path archive)
@@ -166,10 +201,114 @@ public final class FirmwareInspectionService {
 
                 return new InspectionResult(
                     manifestDevice,
-                    properties
+                    properties,
+                    inspectSinComponents(jar)
                 );
             }
         }
+    }
+
+    private static List<SinComponentResult> inspectSinComponents(
+            JarFile jar) throws IOException {
+
+        List<SinComponentResult> results = new ArrayList<>();
+
+        Set<String> names = new HashSet<>();
+
+        long totalSize = 0;
+
+        List<JarEntry> entries = jar.stream()
+            .filter(entry -> entry.getName()
+                .toLowerCase(Locale.ROOT).endsWith(".sin"))
+            .toList();
+
+        if (entries.isEmpty()) {
+            throw new IOException(
+                "No SIN components found in firmware archive."
+            );
+        }
+
+        for (JarEntry entry : entries) {
+
+            String name = entry.getName();
+
+            if (!names.add(name.toLowerCase(Locale.ROOT))) {
+                throw new IOException(
+                    "Duplicate SIN component: " + name
+                );
+            }
+
+            if (entry.isDirectory()
+                    || entry.getSize() <= 0
+                    || entry.getSize() > MAX_SIN_SIZE) {
+
+                throw new IOException(
+                    "Invalid SIN component size: " + name
+                );
+            }
+
+            totalSize += entry.getSize();
+
+            if (totalSize > MAX_ARCHIVE_SIZE) {
+                throw new IOException(
+                    "Combined SIN size exceeds inspection limit."
+                );
+            }
+        }
+
+        for (JarEntry entry : entries) {
+
+            String name = entry.getName();
+
+            try {
+
+                SinCertificateInspector.CertificateInfo certificate;
+
+                try (InputStream input =
+                        jar.getInputStream(entry)) {
+
+                    certificate =
+                        SinCertificateInspector.inspect(input);
+                }
+
+                SinIntegrityInspector.IntegrityResult integrity;
+
+                try (CheckedInputStream input =
+                        new CheckedInputStream(
+                            jar.getInputStream(entry),
+                            new CRC32()
+                        )) {
+
+                    integrity = SinIntegrityInspector.inspect(
+                        input, entry.getSize()
+                    );
+
+                    if (input.getChecksum().getValue()
+                            != entry.getCrc()) {
+
+                        throw new IOException(
+                            "Archive CRC mismatch."
+                        );
+                    }
+                }
+
+                results.add(
+                    new SinComponentResult(
+                        name, certificate, integrity
+                    )
+                );
+
+            } catch (IOException ex) {
+
+                throw new IOException(
+                    "Unable to verify SIN component "
+                    + name + ": " + ex.getMessage(),
+                    ex
+                );
+            }
+        }
+
+        return List.copyOf(results);
     }
 
     private static void copySin(
