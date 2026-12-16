@@ -44,6 +44,21 @@ import org.eclipse.swt.events.MouseEvent;
 import org.eclipse.swt.events.SelectionAdapter;
 import org.eclipse.swt.events.SelectionEvent;
 
+import java.io.File;
+import java.lang.reflect.InvocationTargetException;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.jface.dialogs.ProgressMonitorDialog;
+import org.eclipse.swt.widgets.FileDialog;
+import org.eclipse.swt.widgets.MessageBox;
+import lombok.extern.slf4j.Slf4j;
+
+import org.flashtool.flashsystem.FirmwareInspectionService;
+import org.flashtool.flashsystem.FirmwareBuildProperties;
+
+@Slf4j
 public class FTFSelector extends Dialog {
 
 	protected Bundle result;
@@ -215,23 +230,7 @@ public class FTFSelector extends Dialog {
 
                 @Override
                 public void widgetSelected(SelectionEvent e) {
-
-                    if (firms == null ||
-                            firms.getLegacyFirmwareWarnings().isEmpty()) {
-                        return;
-                    }
-
-                    WidgetTask.openOKBox(
-                        shlFirmwareSelector,
-                        "The following legacy firmware bundles "
-                        + "require further identification.\n\n"
-                        + String.join(
-                            "\n\n",
-                            firms.getLegacyFirmwareWarnings()
-                        )
-                        + "\n\nThese bundles are not available "
-                        + "for flashing."
-                    );
+                    inspectLegacyFirmware();
                 }
             }
         );
@@ -363,6 +362,173 @@ public class FTFSelector extends Dialog {
 		comboUSBBuffer.select(3);
 		maxbuffer=comboUSBBuffer.getSelectionIndex();
 	}
+
+    private void inspectLegacyFirmware() {
+
+        if (firms == null ||
+                firms.getLegacyFirmwareFiles().isEmpty()) {
+            return;
+        }
+
+        List<File> files = firms.getLegacyFirmwareFiles();
+
+        MessageBox confirmation = new MessageBox(
+            shlFirmwareSelector,
+            SWT.ICON_INFORMATION | SWT.YES | SWT.NO
+        );
+
+        confirmation.setText("Unresolved firmware");
+
+        confirmation.setMessage(
+            String.join(
+                "\n\n",
+                firms.getLegacyFirmwareWarnings()
+            )
+            + "\n\nWould you like to inspect the embedded "
+            + "Android firmware properties?\n\n"
+            + "This is a read-only operation. "
+            + "No firmware will be flashed."
+        );
+
+        if (confirmation.open() != SWT.YES) {
+            return;
+        }
+
+        File selectedFile;
+
+        if (files.size() == 1) {
+
+            selectedFile = files.get(0);
+
+        } else {
+
+            FileDialog chooser = new FileDialog(
+                shlFirmwareSelector, SWT.OPEN
+            );
+
+            chooser.setText("Select unresolved firmware");
+            chooser.setFilterPath(textSourceFolder.getText());
+            chooser.setFilterExtensions(
+                new String[] {"*.ftf", "*.FTF"}
+            );
+
+            String selection = chooser.open();
+
+            if (selection == null) {
+                return;
+            }
+
+            selectedFile =
+                new File(selection).getAbsoluteFile();
+
+            if (!files.contains(selectedFile)) {
+
+                WidgetTask.openOKBox(
+                    shlFirmwareSelector,
+                    "The selected file is not in the "
+                    + "unresolved firmware list."
+                );
+
+                return;
+            }
+        }
+
+        final File archive = selectedFile;
+
+        AtomicReference<FirmwareInspectionService.InspectionResult>
+            inspection = new AtomicReference<>();
+
+        try {
+
+            ProgressMonitorDialog progress =
+                new ProgressMonitorDialog(shlFirmwareSelector);
+
+            progress.run(true, false, monitor -> {
+
+                monitor.beginTask(
+                    "Inspecting firmware: " + archive.getName(),
+                    IProgressMonitor.UNKNOWN
+                );
+
+                try {
+
+                    inspection.set(
+                        FirmwareInspectionService.inspect(
+                            archive.toPath()
+                        )
+                    );
+
+                } catch (Exception ex) {
+
+                    throw new InvocationTargetException(ex);
+
+                } finally {
+
+                    monitor.done();
+                }
+            });
+
+            FirmwareInspectionService.InspectionResult result =
+                inspection.get();
+
+            FirmwareBuildProperties properties =
+                result.buildProperties();
+
+            WidgetTask.openOKBox(
+                shlFirmwareSelector,
+
+                "Firmware inspection completed.\n\n"
+
+                + "Archive: " + archive.getName() + "\n"
+                + "Manifest identifier: "
+                + result.manifestDevice() + "\n\n"
+
+                + "Embedded model: "
+                + properties.getModel() + "\n"
+
+                + "Embedded device: "
+                + properties.getDevice() + "\n"
+
+                + "Product: "
+                + properties.getProductName() + "\n"
+
+                + "Android version: "
+                + properties.getAndroidVersion() + "\n"
+
+                + "Build number: "
+                + properties.getBuildNumber() + "\n"
+
+                + "Fingerprint: "
+                + properties.getFingerprint() + "\n\n"
+
+                + "Firmware authenticity: Unverified\n"
+                + "Flashing authorisation: Not granted\n\n"
+
+                + "The original firmware archive has not "
+                + "been modified."
+            );
+
+        } catch (InvocationTargetException ex) {
+
+            Throwable cause = ex.getCause();
+
+            log.error("Firmware inspection failed", cause);
+
+            WidgetTask.openOKBox(
+                shlFirmwareSelector,
+                "Firmware inspection failed:\n\n"
+                + (cause == null
+                    ? ex.getMessage()
+                    : cause.getMessage())
+            );
+
+        } catch (InterruptedException ex) {
+
+            Thread.currentThread().interrupt();
+
+            log.warn("Firmware inspection interrupted");
+        }
+    }
 
     public void updateContent(boolean folderchange) {
 

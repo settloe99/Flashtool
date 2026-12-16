@@ -59,7 +59,7 @@ public class SinParser {
 				  );
 				  parti = partInfo.parse(partitioninfo).mapTo(new org.flashtool.parsers.sin.v1.PartitionInfo());
 				  if (blocks.block.length>1)
-					  dataSize=parti.blockcount*blocks.block[1].length;
+					  dataSize = (long) parti.blockcount * blocks.block[1].length;
 			  }
 			  blocks.setSpare(this.payloadType);
 		  }
@@ -77,11 +77,11 @@ public class SinParser {
 	  public String getDataType() {
 		  return dataType;
 	  }
-	  
+
 	  public long getDataSize() {
 		  return dataSize;
 	  }
-	  
+
 	  public byte[] getHeader()  throws IOException {
 			RandomAccessFile fin = new RandomAccessFile(sinfile,"r");
 			byte[] buff = new byte[headerLen];
@@ -134,36 +134,76 @@ public class SinParser {
 			return getDataTypePriv(res);
 		}
 
-		public void dumpImage() throws IOException {
-				try {
-					RandomAccessFile fin = new RandomAccessFile(sinfile,"r");
-					log.info("Generating container file");
-					String ext = "."+getDataType();
-					String foutname = sinfile.getAbsolutePath().substring(0, sinfile.getAbsolutePath().length()-4)+ext;
-					RandomAccessFile fout = OS.generateEmptyFile(foutname, dataSize, (byte)0xFF);
-					log.info("Finished Generating container file");
-					// Positionning in files
-					log.info("Extracting data into container");
-					fin.seek(headerLen);
-					LogProgress.initProgress(blocks.block.length);
-					for (int i=0;i<blocks.block.length;i++) {
-						HashBlock b = blocks.block[i];
-						byte[] data = new byte[b.length];
-						fin.read(data);
-						if (!b.validate(data)) throw new Exception("Corrupted data");
-						fout.seek(blocks.block.length==1?0:b.offset);
-						fout.write(data);
-						LogProgress.updateProgress();
-					}
-					LogProgress.initProgress(0);
-					fout.close();
-					log.info("Extraction finished to "+foutname);
-				}
-				catch (Exception e) {
-					log.error("Error while extracting data : "+e.getMessage());
-					LogProgress.initProgress(0);
-					e.printStackTrace();
-				}
-			}
+        public void dumpImage() throws IOException {
 
+            try (RandomAccessFile fin =
+                    new RandomAccessFile(sinfile, "r")) {
+
+                log.info("Generating container file");
+
+                String ext = "." + getDataType();
+
+                String foutname = sinfile.getAbsolutePath()
+                    .substring(
+                        0, sinfile.getAbsolutePath().length() - 4
+                    ) + ext;
+
+                try (RandomAccessFile fout =
+                        OS.generateEmptyFile(
+                            foutname, dataSize, (byte) 0xFF
+                        )) {
+
+                    if (fout == null) {
+                        throw new IOException(
+                            "Unable to create SIN output image: " + foutname
+                        );
+                    }
+
+                    log.info("Finished Generating container file");
+                    log.info("Extracting data into container");
+
+                    fin.seek(headerLen);
+
+                    LogProgress.initProgress(blocks.block.length);
+
+                    for (int i = 0; i < blocks.block.length; i++) {
+
+                        HashBlock b = blocks.block[i];
+
+                        byte[] data = new byte[b.length];
+
+                        fin.readFully(data);
+
+                        if (!b.validate(data)) {
+                            throw new IOException(
+                                "Corrupted SIN data in block " + i
+                            );
+                        }
+
+                        fout.seek(
+                            blocks.block.length == 1 ? 0 : b.offset
+                        );
+
+                        fout.write(data);
+
+                        LogProgress.updateProgress();
+                    }
+                }
+
+                log.info("Extraction finished to " + foutname);
+
+            } catch (Exception e) {
+
+                log.error("Error while extracting SIN data", e);
+
+                throw new IOException(
+                    "SIN image extraction failed: "
+                    + e.getMessage(), e
+                );
+
+            } finally {
+
+                LogProgress.initProgress(0);
+            }
+        }
 }

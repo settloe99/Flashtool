@@ -40,7 +40,7 @@ public class SinParser {
 	  private long size;
 	  private long dataSize=0L;
 	  String dataType;
-	  
+
 	  public void setFile(File f) {
 		  sinfile = f;
 	  }
@@ -61,7 +61,7 @@ public class SinParser {
 			  blocks = hashBlocksV2.parse(hashBlocks).mapTo(new org.flashtool.parsers.sin.v2.HashBlocks());
 			  certLen = sinStream.readInt(JBBPByteOrder.BIG_ENDIAN);
 			  cert = sinStream.readByteArray(certLen);
-			  if (blocks.block.length==1 && blocks.block[0].offset!=0) blocks.block[0].offset=0; 
+			  if (blocks.block.length==1 && blocks.block[0].offset!=0) blocks.block[0].offset=0;
 			  if (blocks.block[0].length==16) {
 				  byte[] partinfo = sinStream.readByteArray(16);
 				  JBBPParser partInfo = JBBPParser.prepare(
@@ -84,7 +84,7 @@ public class SinParser {
 			fin.close();
 			return buff;
 	  }
-	  
+
 	  public boolean hasPartitionInfo() {
 		  return blocks.block[0].length==16 && blocks.block.length>1;
 	  }
@@ -103,7 +103,7 @@ public class SinParser {
 		  if (hashLen==0) dataSize=size-headerLen;
 		  else {
 			  HashBlock last = blocks.block[blocks.block.length-1];
-			  dataSize=last.offset+last.length;
+			  dataSize = (long) last.offset + last.length;
 		  }
 		  return dataSize;
 	  }
@@ -152,38 +152,79 @@ public class SinParser {
 		}
 
 	  public void dumpImage() throws IOException {
-			try {
-				RandomAccessFile fin = new RandomAccessFile(sinfile,"r");
-				log.info("Generating container file");
-				String ext = "."+getDataType();
-				String foutname = sinfile.getAbsolutePath().substring(0, sinfile.getAbsolutePath().length()-4)+ext;
-				RandomAccessFile fout = OS.generateEmptyFile(foutname, dataSize, (byte)0xFF);
-				log.info("Finished Generating container file");
-				// Positionning in files
-				log.info("Extracting data into container");
-				fin.seek(headerLen);
-				LogProgress.initProgress(blocks.block.length);
-				for (int i=0;i<blocks.block.length;i++) {
-					HashBlock b = blocks.block[i];
-					byte[] data = new byte[b.length];
-					fin.read(data);
-					if (!b.validate(data)) throw new Exception("Corrupted data");
-					fout.seek(blocks.block.length==1?0:b.offset);
-					fout.write(data);
-					LogProgress.updateProgress();
-				}
-				LogProgress.initProgress(0);
-				fout.close();
-				log.info("Extraction finished to "+foutname);
-			}
-			catch (Exception e) {
-				log.error("Error while extracting data : "+e.getMessage());
-				LogProgress.initProgress(0);
-				e.printStackTrace();
-			}
-		}
 
-	  public void dumpHeader()  throws IOException {
+            try (RandomAccessFile fin =
+                    new RandomAccessFile(sinfile, "r")) {
+
+                log.info("Generating container file");
+
+                String ext = "." + getDataType();
+
+                String foutname = sinfile.getAbsolutePath()
+                    .substring(
+                        0, sinfile.getAbsolutePath().length() - 4
+                    ) + ext;
+
+                try (RandomAccessFile fout =
+                        OS.generateEmptyFile(
+                            foutname, dataSize, (byte) 0xFF
+                        )) {
+
+                    if (fout == null) {
+                        throw new IOException(
+                            "Unable to create SIN output image: " + foutname
+                        );
+                    }
+
+                    log.info("Finished Generating container file");
+                    log.info("Extracting data into container");
+
+                    fin.seek(headerLen);
+
+                    LogProgress.initProgress(blocks.block.length);
+
+                    for (int i = 0; i < blocks.block.length; i++) {
+
+                        HashBlock b = blocks.block[i];
+
+                        byte[] data = new byte[b.length];
+
+                        fin.readFully(data);
+
+                        if (!b.validate(data)) {
+                            throw new IOException(
+                                "Corrupted SIN data in block " + i
+                            );
+                        }
+
+                        fout.seek(
+                            blocks.block.length == 1 ? 0 : b.offset
+                        );
+
+                        fout.write(data);
+
+                        LogProgress.updateProgress();
+                    }
+                }
+
+                log.info("Extraction finished to " + foutname);
+
+            } catch (Exception e) {
+
+                log.error("Error while extracting SIN data", e);
+
+                throw new IOException(
+                    "SIN image extraction failed: "
+                    + e.getMessage(), e
+                );
+
+            } finally {
+
+                LogProgress.initProgress(0);
+            }
+        }
+
+        public void dumpHeader()  throws IOException {
 			RandomAccessFile fin = new RandomAccessFile(sinfile,"r");
 			String foutname = sinfile.getAbsolutePath().substring(0, sinfile.getAbsolutePath().length()-4)+".header";
 			RandomAccessFile fout = new RandomAccessFile(foutname,"rw");

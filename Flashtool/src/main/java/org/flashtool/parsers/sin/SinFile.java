@@ -325,6 +325,22 @@ public class SinFile {
 		return 0;
 	}
 
+    public long getDataSizeBytes() throws IOException {
+
+        if (sinv1 != null) {
+            return sinv1.getDataSize();
+        }
+
+        if (sinv2 != null) {
+            return sinv2.getDataSize();
+        }
+
+        throw new IOException(
+            "Byte-size reporting has not been validated "
+            + "for SIN version " + version
+        );
+    }
+
 	public void dumpImage() throws IOException{
 		if (sinv1!=null) {
 			sinv1.dumpImage();

@@ -21,7 +21,10 @@ public class TreeDevices {
 	  private List<TreeDevice> devices;
 
       private final List<String> legacyFirmwareWarnings =
-        new LinkedList<String>();
+          new LinkedList<String>();
+
+      private final List<File> legacyFirmwareFiles =
+          new LinkedList<File>();
 	  String devicefilter = "";
 
 	  public TreeDevices(String srcFolder) {
@@ -56,6 +59,7 @@ public class TreeDevices {
                                 + "; exact firmware variant requires verification";
 
                             legacyFirmwareWarnings.add(warning);
+                            legacyFirmwareFiles.add(chld[i].getAbsoluteFile());
 
                             log.warn(warning);
 
@@ -89,6 +93,12 @@ public class TreeDevices {
       public List<String> getLegacyFirmwareWarnings() {
             return Collections.unmodifiableList(
                 legacyFirmwareWarnings
+            );
+        }
+
+      public List<File> getLegacyFirmwareFiles() {
+            return Collections.unmodifiableList(
+                legacyFirmwareFiles
             );
         }
 

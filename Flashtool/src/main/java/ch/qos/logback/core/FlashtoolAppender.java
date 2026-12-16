@@ -301,6 +301,11 @@ public class FlashtoolAppender<E> extends UnsynchronizedAppenderBase<E> {
         byte[] byteArray = this.encoder.encode(event);
         writeBytes(byteArray);
 
+        // Console logging must not initialise an SWT display.
+        if (text == null) {
+            return;
+        }
+
         // Use the actual event severity, not the global logging threshold.
         final Level eventLevel = event instanceof ILoggingEvent
             ? ((ILoggingEvent) event).getLevel()
