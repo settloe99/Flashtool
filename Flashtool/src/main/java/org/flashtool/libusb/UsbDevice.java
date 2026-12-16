@@ -60,15 +60,34 @@ public class UsbDevice
 	    refcount++;
 	  }
 
-  public void close() throws LibUsbException {
-	  if (handle != null) {
-		  releaseInterface();
-		  LibUsbLibrary.libUsb.libusb_close(this.handle);
-		  this.handle = null;
-		  refcount--;
-	  }
-  }
-  
+    public void close() throws LibUsbException {
+
+        if (handle == null) {
+            return;
+        }
+
+        try {
+
+            releaseInterface();
+
+        } finally {
+
+            try {
+
+                LibUsbLibrary.libUsb.libusb_close(
+                    this.handle
+                );
+
+            } finally {
+
+                this.handle = null;
+                iface_claimed = -1;
+                iface_detached = -1;
+                refcount--;
+            }
+        }
+    }
+
   public void open() throws Exception {
     Pointer[] dev_handle = new Pointer[1];
     int result = LibUsbLibrary.libUsb.libusb_open(this.usb_device, dev_handle);
@@ -98,16 +117,41 @@ public class UsbDevice
     else this.handle=null;
   }
 
-  public void openAndClaim(int iface) throws Exception {
-	  open();
-	  claimInterface(iface);
-  }
-  
-  public void releaseAndClose() throws LibUsbException {
-	  releaseInterface();
-	  close();
-  }
-  
+    public void openAndClaim(int iface) throws Exception {
+
+        open();
+
+        try {
+
+            claimInterface(iface);
+
+            if (handle == null || iface_claimed != iface) {
+
+                throw new LibUsbException(
+                    "Unable to claim USB interface " + iface
+                );
+            }
+
+        } catch (Exception ex) {
+
+            try {
+
+                close();
+
+            } catch (Exception cleanupError) {
+
+                ex.addSuppressed(cleanupError);
+            }
+
+            throw ex;
+        }
+    }
+
+    public void releaseAndClose() throws LibUsbException {
+
+        close();
+    }
+
   public String getSerial() throws LibUsbException {
     byte[] buffer = new byte[256];
     if (handle!=null) {
@@ -116,7 +160,7 @@ public class UsbDevice
     	UsbSystem.checkError("libusb_get_string_descriptor_ascii", result);
     	return new String(buffer);
     }
-    else return "";    
+    else return "";
   }
 
   public String getManufacturer() throws LibUsbException {
@@ -143,7 +187,7 @@ public class UsbDevice
 			  result = LibUsbLibrary.libUsb.libusb_get_config_descriptor(this.usb_device, 0, configRef);
 			  if (result==0) retries=maxretries;
 			  retries++;
-		  }			  
+		  }
 	  }
     UsbSystem.checkError("get_config", result);
     if (result<0) throw new Exception("setConfiguration error");
@@ -204,37 +248,118 @@ public class UsbDevice
 	  }
   }
 
-  public byte[] bulkRead(int count) throws LibUsbException {
-	  if (handle != null) {
-		  byte[] data = new byte[count];
-		  int[] actual_length = new int[1];
-		  int result = LibUsbLibrary.libUsb.libusb_bulk_transfer(this.handle, default_endpoint_in, data, data.length, actual_length, 10000);
-		  int retries=0;
-		  if (result <0) {
-			  while (retries<2) {
-				  result = LibUsbLibrary.libUsb.libusb_bulk_transfer(this.handle, default_endpoint_in, data, data.length, actual_length, 10000);
-				  if (result==0) retries=3;
-				  retries++;
-			  }			  
-		  }
-		  UsbSystem.checkError("libusb_bulk_transfer (read)", result);
-		  if (result>=0)
-			  return getReply(data, actual_length[0]);
-		  else
-			  return null;
-	  }
-	  else return null;
-  }
+    public byte[] bulkRead(int count)
+            throws LibUsbException {
 
-  public void bulkWrite(byte[] data) throws LibUsbException {
-	  if (handle != null) {
-		  int[] actual_length = new int[1];
-		  int result = LibUsbLibrary.libUsb.libusb_bulk_transfer(this.handle, default_endpoint_out, data, data.length, actual_length, 0);
-		  UsbSystem.checkError("libusb_bulk_transfer (write)", result);
-		  if (data.length != actual_length[0])
-			  System.err.println("Error : did not write all data");
-	  }
-  }
+        if (handle == null) {
+
+            throw new LibUsbException(
+                "USB read attempted without an open handle."
+            );
+        }
+
+        if (count <= 0) {
+
+            throw new LibUsbException(
+                "Invalid USB read buffer size."
+            );
+        }
+
+        byte[] data = new byte[count];
+
+        int[] actualLength = new int[1];
+
+        int result = LibUsbLibrary.libUsb.libusb_bulk_transfer(
+            this.handle,
+            default_endpoint_in,
+            data,
+            data.length,
+            actualLength,
+            10000
+        );
+
+        boolean timedOut = result ==
+            LibUsbLibrary.libusb_error.LIBUSB_ERROR_TIMEOUT;
+
+        if (result != 0 && !timedOut) {
+
+            UsbSystem.checkError(
+                "libusb_bulk_transfer (read)", result
+            );
+
+            throw new LibUsbException(
+                "Unexpected USB read result.", result
+            );
+        }
+
+        int received = actualLength[0];
+
+        if (received < 0 || received > data.length) {
+
+            throw new LibUsbException(
+                "Invalid USB transfer length: " + received
+            );
+        }
+
+        if (timedOut && received == 0) {
+
+            throw new LibUsbException(
+                "USB read timed out.",
+                result
+            );
+        }
+
+        if (timedOut) {
+
+            log.debug(
+                "USB read timed out after receiving "
+                + received + " bytes."
+            );
+        }
+
+        return java.util.Arrays.copyOf(data, received);
+    }
+
+    public void bulkWrite(byte[] data)
+            throws LibUsbException {
+
+        if (handle == null) {
+            throw new LibUsbException(
+                "USB write attempted without an open handle."
+            );
+        }
+
+        int[] actualLength = new int[1];
+
+        int result = LibUsbLibrary.libUsb.libusb_bulk_transfer(
+            this.handle,
+            default_endpoint_out,
+            data,
+            data.length,
+            actualLength,
+            60000
+        );
+
+        if (result != 0) {
+
+            UsbSystem.checkError(
+                "libusb_bulk_transfer (write)", result
+            );
+
+            throw new LibUsbException(
+                "Unexpected USB write result.", result
+            );
+        }
+
+        if (actualLength[0] != data.length) {
+
+            throw new LibUsbException(
+                "Incomplete USB write: transmitted "
+                + actualLength[0]
+                + " of " + data.length + " bytes."
+            );
+        }
+    }
 
   public byte[] getReply(byte[] reply, int nbread)
   {
@@ -246,13 +371,20 @@ public class UsbDevice
     }
     return newreply;
   }
-  
+
   public void destroy() throws LibUsbException {
-	  close();
-	  if (refcount>0) {
-		  while (refcount>0)
-			  unref();
-	  }
-  }
+
+    try {
+
+        close();
+
+    } finally {
+
+        while (refcount > 0) {
+
+            unref();
+        }
+    }
+}
 
 }

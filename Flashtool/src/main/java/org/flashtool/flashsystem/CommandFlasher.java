@@ -49,16 +49,16 @@ import lombok.extern.slf4j.Slf4j;
 public class CommandFlasher implements Flasher {
 
 	String version = "v2";
-	
+
 	public class Lun {
-		
+
         @Bin public byte lunlength;
         @Bin public byte reserved1;
         @Bin public byte lunid;
         @Bin public byte[] reserved2;
         @Bin public int length;
         @Bin public byte [] lundata;
-	
+
 	}
 
 	public class UfsInfos {
@@ -66,21 +66,21 @@ public class CommandFlasher implements Flasher {
 		@Bin public byte headerlen;
 		@Bin public byte[] ufs_header;
 		@Bin public Lun [] luns;
-	
+
 		long sectorSize=0;
-		
+
 		public void setSectorSize(long sectorsize) {
 			sectorSize=sectorsize;
 		}
-	
+
 		public long getLunSize(int lun) {
 			return (long)luns[lun].length*sectorSize/1024L;
 		}
-		
+
 	    public Object newInstance(Class<?> klazz){
 	       return klazz == Lun.class ? new Lun() : null;
 	    }
-	
+
 	}
 
 	public class EmmcInfos {
@@ -216,25 +216,27 @@ public class CommandFlasher implements Flasher {
 		 @Bin public byte[] HPI_FEATURES;
 		 @Bin public byte[] S_CMD_SET;
 		 @Bin public byte[] RESERVED29;
-	
+
 		long sectorSize=0;
-		
+
 		public void setSectorSize(long sectorsize) {
 			sectorSize=sectorsize;
 		}
-	
+
 		public long getDiskSize() {
 			return (long)SEC_COUNT*sectorSize/1024L;
 		}
-		
+
 	    public Object newInstance(Class<?> klazz){
 	       return klazz == Lun.class ? new Lun() : null;
 	    }
-	
+
 	}
 
 	private Bundle _bundle;
     private String currentdevice = "";
+    private boolean liveConnectionIdentified = false;
+    private Object usbSession = null;
     private String serial = "";
     private Shell _curshell;
     private HashMap<Long,TAUnit> TaPartition2 = new HashMap<Long,TAUnit>();
@@ -243,7 +245,7 @@ public class CommandFlasher implements Flasher {
     private Properties  phoneprops = null;
     private UfsInfos ufs_infos = null;
     private EmmcInfos emmc_infos = null;
-    
+
     public CommandFlasher(Bundle bundle, Shell shell) {
     	_bundle=bundle;
     	_curshell = shell;
@@ -274,11 +276,35 @@ public class CommandFlasher implements Flasher {
 	    	phoneprops.setProperty("lastflashdate",new String(readTA(2, 10021).getUnitData()));
 	    	getRootKeyHash();
     	} catch (Exception e) {
-    	}    	
+        }
     }
 
     public boolean open(boolean simulate) {
-    	USBFlash.setUSBBufferSize(512*1024);
+
+        if (USBFlash.owns(usbSession)) {
+
+            log.error(
+                "This flashing engine already owns a USB session."
+            );
+
+            return false;
+        }
+
+        usbSession = null;
+
+        liveConnectionIdentified = false;
+        currentdevice = "";
+        serial = "";
+        phoneprops = new Properties();
+
+        if (simulate || _bundle.simulate()) {
+            log.warn(
+                "Command protocol simulation is not yet supported."
+            );
+            return false;
+        }
+
+        USBFlash.setUSBBufferSize(512*1024);
     	if (_bundle.getMaxBuffer()==0) {
     		USBFlash.setUSBBufferSize(4096*1024);
     		log.info("USB buffer size set to 4096K");
@@ -313,7 +339,11 @@ public class CommandFlasher implements Flasher {
     	}
     	boolean found=false;
     	try {
-    		USBFlash.open("B00B");
+            Object token = new Object();
+
+            USBFlash.open(token, "B00B");
+
+            usbSession = token;
     		try {
 				log.info("Reading device information");
 				loadProperties();
@@ -330,7 +360,6 @@ public class CommandFlasher implements Flasher {
 			if (_bundle.getDevice()!=null) {
 				if (_bundle.getDevice().length()>0 && !currentdevice.equals(_bundle.getDevice())) {
 						log.error("The bundle does not match the connected device");
-						close();
 						found = false;
 				}
 				else found=true;
@@ -342,7 +371,24 @@ public class CommandFlasher implements Flasher {
     		e.printStackTrace();
     		found=false;
     	}
-    	return found;
+        if (found && (
+                currentdevice == null
+                || currentdevice.isBlank())) {
+
+            log.error(
+                "Unable to establish the connected hardware model."
+            );
+
+            found = false;
+        }
+
+        liveConnectionIdentified = found;
+
+        if (!found) {
+            releaseUsbSession();
+        }
+
+        return found;
     }
 
     public boolean open() {
@@ -508,8 +554,29 @@ public class CommandFlasher implements Flasher {
     	} catch (Exception e) {e.printStackTrace();}
     }
 
-    
+
 	public void flash() throws X10FlashException, IOException {
+
+        if (_bundle.simulate()) {
+            throw new IOException(
+                "Flash simulation is temporarily disabled "
+                + "pending safety validation."
+            );
+        }
+
+        FirmwareCompatibility.requireLiveManifestMatch(
+            liveConnectionIdentified
+                && USBFlash.owns(usbSession),
+            currentdevice,
+            _bundle.getDevice(),
+            model -> Devices.getDeviceFromVariant(model) != null
+        );
+
+        log.info(
+            "Firmware manifest and connected model match: "
+            + currentdevice
+        );
+
 		try {
 			//WidgetTask.openOKBox(_curshell, "This device protocol is not yet supported");
 			log.info("Start Flashing");
@@ -576,15 +643,48 @@ public class CommandFlasher implements Flasher {
 		return found.get(found.size()-1);
     }
 
-	public void close() {
-		try {
-			sync();
-			powerDown();
-		} catch (Exception e) {
-			e.printStackTrace();
-		}
-		USBFlash.close();
-	}
+    private void releaseUsbSession() {
+
+        liveConnectionIdentified = false;
+
+        Object token = usbSession;
+
+        usbSession = null;
+
+        USBFlash.close(token);
+    }
+
+    @Override
+    public void abortConnection() {
+
+        releaseUsbSession();
+    }
+
+    public void close() {
+
+        liveConnectionIdentified = false;
+
+        if (!USBFlash.owns(usbSession)) {
+            return;
+        }
+
+        try {
+
+            sync();
+
+            powerDown();
+
+        } catch (Exception e) {
+
+            log.debug(
+                "Unable to end Command protocol session", e
+            );
+
+        } finally {
+
+            releaseUsbSession();
+        }
+    }
 
 	public String getPhoneProperty(String property) {
 		return phoneprops.getProperty(property);
@@ -781,7 +881,7 @@ public class CommandFlasher implements Flasher {
         	catch (Exception e)   {
         			log.error("Error parsing Emmc-info reply");
         			emmc_infos=null;
-        	}  
+            }
 	}
 
 	public void GetGptInfo(int partnumber)  throws IOException,X10FlashException {
@@ -801,7 +901,7 @@ public class CommandFlasher implements Flasher {
     		log.info("   set_active status : "+reply.getResponse());
     	}
 	}
-	
+
 	public void setFlashState(boolean ongoing) throws IOException,X10FlashException {
 		if (!_bundle.simulate()) {
 			if (ongoing) {
@@ -868,22 +968,44 @@ public class CommandFlasher implements Flasher {
 				p = USBFlash.readCommandReply(true);
 				log.info("   Write-TA status : "+p.getResponse());
 			}
-		} 
+		}
 		catch (Exception e) {
 		}
 	}
 
-	public void getVar(String key) throws X10FlashException, IOException {
-		String command = "getvar:"+key;
-		log.info("Sending "+command);
-		USBFlash.write(command.getBytes());
-		CommandPacket reply = USBFlash.readCommandReply(true);
-		log.info("   getvar status : "+reply.getResponse());
-		if (reply.getResponse().equals("FAIL")) {
-			log.warn("   "+reply.getMessage());
-		}
-		phoneprops.setProperty(key,reply.getMessage());
-	}
+    public void getVar(String key)
+            throws X10FlashException, IOException {
+
+        if (phoneprops == null) {
+            phoneprops = new Properties();
+        }
+
+        // Never retain an earlier value after a failed query.
+        phoneprops.remove(key);
+
+        String command = "getvar:" + key;
+
+        log.info("Sending " + command);
+
+        USBFlash.write(command.getBytes());
+
+        CommandPacket reply =
+            USBFlash.readCommandReply(true);
+
+        log.info("   getvar status : "
+            + reply.getResponse());
+
+        String value = reply.requireSuccessfulMessage();
+
+        if ("product".equals(key) && value.isBlank()) {
+
+            throw new IOException(
+                "Device returned an empty product identifier."
+            );
+        }
+
+        phoneprops.setProperty(key, value);
+    }
 
 	public void sync() throws IOException, X10FlashException {
     	log.info("Sending Sync");
@@ -928,7 +1050,7 @@ public class CommandFlasher implements Flasher {
 			p = USBFlash.readCommandReply(true);
 			log.info("   signature status : "+p.getResponse());
 		}
-		
+
 		TarArchiveInputStream tarIn = sin.getTarInputStream();
 		TarArchiveEntry entry=null;
 		while ((entry = tarIn.getNextTarEntry()) != null) {
@@ -965,7 +1087,7 @@ public class CommandFlasher implements Flasher {
 			}
 		}
 		tarIn.close();
-		
+
     }
 
 	public void flashImage(SinFile sin,String partitionname) throws X10FlashException, IOException {
@@ -1034,23 +1156,23 @@ public class CommandFlasher implements Flasher {
 				LogProgress.initProgress(0);
 			}
 		}
-		
+
 		tarIn.close();
 	}
 
-	
+
 	public String getIMEI() {
 		return phoneprops.getProperty("Phone-id").split(":")[1];
 	}
-	
+
 	public String getRootingStatus() {
 		return phoneprops.getProperty("Rooting-status");
 	}
 
 	public void sendLoader() throws FileNotFoundException, IOException, X10FlashException, SinFileException {
-		
+
 	}
-	
+
 	public void backupTA() {
     	log.info("Making a TA backup");
     	String timeStamp = OS.getTimeStamp();
@@ -1063,7 +1185,7 @@ public class CommandFlasher implements Flasher {
     	} catch (Exception e) {}
     	LogProgress.initProgress(0);
 	}
-	
+
 	private void backupTA(int partition, String timestamp) {
 		log.info("Saving TA partition "+partition);
     	String folder = OS.getFolderRegisteredDevices()+File.separator+getPhoneProperty("serialno")+File.separator+"s1ta"+File.separator+timestamp;
@@ -1081,7 +1203,7 @@ public class CommandFlasher implements Flasher {
     			LogProgress.updateProgress();
     			try {
     				TAUnit taunit = this.readTA(partition, unit, false);
-    				if (taunit != null) 
+                    if (taunit != null)
     					tazone.writeln(taunit.toString());
     			} catch (Exception e3) {
     				e3.printStackTrace();
@@ -1093,7 +1215,7 @@ public class CommandFlasher implements Flasher {
     		e.printStackTrace();
     	}
 	}
-	
+
 	public String getCurrentDevice() {
 		return currentdevice;
 	}

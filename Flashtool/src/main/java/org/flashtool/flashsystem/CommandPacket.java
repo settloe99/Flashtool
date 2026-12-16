@@ -10,14 +10,14 @@ public class CommandPacket {
 
 	ByteArrayOutputStream bresponse = new ByteArrayOutputStream();
 	String response="";
-	
+
 	ByteArrayOutputStream blength = new ByteArrayOutputStream();
 	int length=-1;
-	
+
 	ByteArrayOutputStream bdata = new ByteArrayOutputStream();
-	
+
 	ByteArrayOutputStream tmpdata = new ByteArrayOutputStream();
-	
+
 	boolean withOK=true;
 
 	public CommandPacket(byte[] datachunk, boolean withOk) {
@@ -25,7 +25,7 @@ public class CommandPacket {
 		addData(datachunk);
 	}
 
-	
+
 	public void addData(byte[] datachunk) {
 		for (int i=0;i<datachunk.length;i++) {
 			if (bresponse.toByteArray().length<4) {
@@ -60,25 +60,40 @@ public class CommandPacket {
 			}
 		}
 	}
-	
+
 	public boolean hasMoreToRead() {
 		boolean isFinished1 = (response.equals("DATA") && withOK==false);
 		boolean isFinished2 = ((response.equals("OKAY") || response.equals("FAIL")) && withOK);
-		return !isFinished1 && !isFinished2; 
+		return !isFinished1 && !isFinished2;
 	}
 
 	public byte[] getDataArray() {
 		return bdata.toByteArray();
 	}
-	
+
 	public String getMessage() {
 		return new String(bdata.toByteArray());
 	}
-	
+
+    public String requireSuccessfulMessage()
+            throws IOException {
+
+        if (!"OKAY".equals(getResponse())) {
+
+            throw new IOException(
+                "Device command was unsuccessful: "
+                + getResponse()
+                + " - " + getMessage()
+            );
+        }
+
+        return getMessage();
+    }
+
 	public int getStatus() {
 		return 0;
 	}
-	
+
 	public String getResponse() {
 		return response;
 	}

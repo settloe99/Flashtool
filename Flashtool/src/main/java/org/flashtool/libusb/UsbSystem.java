@@ -46,89 +46,67 @@ public class UsbSystem {
   public String getVersion() {
 	  return version;
   }
-  
-  public UsbDevList getDevices(String vendorid) throws LibUsbException{
-	  UsbDevList list = new UsbDevList();
+
+public UsbDevList getDevices(String vendorid)
+        throws LibUsbException {
+
+    UsbDevList list = new UsbDevList();
+
     Pointer[] devs = new Pointer[1];
-    int result = LibUsbLibrary.libUsb.libusb_get_device_list(null, devs);
-    checkError("libusb_get_device_list",result);
-    Pointer[] devices = devs[0].getPointerArray(0L);
-    UsbDevice device = null;
-    for (Pointer usb_device : devices) {
-      if (usb_device != null) {
-        device = new UsbDevice(usb_device);
-        if (device.getVendor().equals(vendorid)) {
-          list.addDevice(device);
-        }
-      }
+
+    int result =
+        LibUsbLibrary.libUsb.libusb_get_device_list(
+            context, devs
+        );
+
+    checkError("libusb_get_device_list", result);
+
+    if (devs[0] == null) {
+
+        throw new LibUsbException(
+            "USB enumeration returned no device list."
+        );
     }
-    LibUsbLibrary.libUsb.libusb_free_device_list(devs[0], 1);
-    return list;
-    /*if (device != null) {
-      System.out.println(device.getVendor() + ":" + device.getProduct());
-      System.out.println("Serial : " + device.getSerial());
-      System.out.println("Device Configuration :");
-      System.out.println("Number of configurations " + device.getNbConfig());
-      Iterator iconfs = device.getConfigurations().iterator();
-      while (iconfs.hasNext()) {
-    	  UsbConfiguration c = (UsbConfiguration)iconfs.next();
-    	  System.out.println("   Configuration number " + c.getId() + " with " + c.getNbInterfaces() + " interfaces");
-    	  Iterator ifaces = c.getInterfaces().iterator();
-    	  while (ifaces.hasNext()) {
-    		  UsbInterface iface = (UsbInterface)ifaces.next();
-    		  System.out.println("      Number of alternate settings for interface " + iface.getId() + " : " + iface.getNbInterfaceDescriptors());
-    		  Iterator<UsbInterfaceDescriptor>ifdescs = iface.getInterfaceDescriptors().iterator();
-    		  while (ifdescs.hasNext()) {
-    			  UsbInterfaceDescriptor ifdesc = ifdescs.next();
-    			  System.out.println("         Number of endpoints for alternate setting " + ifdesc.getId() + " : " + ifdesc.getNbEndpointDescriptors());
-    			  Iterator endpoints = ifdesc.getEndpointDescriptors().iterator();
-    			  while (endpoints.hasNext()) {
-    				  UsbEndpointDescriptor endpoint = (UsbEndpointDescriptor)endpoints.next();
-    				  if (endpoint.isIn()) this.endpoint_in = endpoint.getEndpoint(); else
-    					  this.endpoint_out = endpoint.getEndpoint();
-    				  System.out.print("            " + (endpoint.isIn() ? "In  :" : "Out :"));
-    				  System.out.println("0x" + Integer.toHexString(endpoint.getEndpoint() & 0xFF));
-    			  }
-    		  }
-    	  }
-      }
-      byte[] data = null;
-      System.out.println("Reading from device :");
-      System.out.println("First read");
-      data = device.bulkRead();
-      System.out.println("Second read");
-      data = device.bulkRead();
-      if (data != null) {
-        System.out.println("Reply :");
-        System.out.println(new String(data));
-      }
-      System.out.println("Third read");
-      data = device.bulkRead();
 
-      S1Packet cmd1 = new S1Packet(1, new byte[0], false);
-      System.out.println("Writing to device : " + HexDump.toHex(cmd1.getByteArray()));
-      device.bulkWrite(cmd1.getByteArray());
+    try {
 
-      System.out.println("Reading from device :");
-      System.out.print("First read : ");
-      data = device.bulkRead();
-      System.out.print("Second read : ");
-      data = device.bulkRead();
-      if (data != null) {
-    	  System.out.println(data.length);
-    	  System.out.println("Reply :");
-    	  String dataS = new String(data);
-    	  if (dataS.indexOf(";IMEI=")>0)
-    		  System.out.println(dataS.substring(0, dataS.indexOf(";IMEI=")) + dataS.substring(dataS.indexOf(";MSN=")));
-    	  else
-    		  System.out.println(dataS);
-      }
-      System.out.println("Third read : ");
-      data = device.bulkRead();
-      device.close();
-      device.destroy();
-    }*/
-  }
+        if (result == 0) {
+            return list;
+        }
+
+        Pointer[] devices =
+            devs[0].getPointerArray(0L, result);
+
+        for (Pointer pointer : devices) {
+
+            if (pointer == null) {
+                continue;
+            }
+
+            UsbDevice device = new UsbDevice(pointer);
+
+            if (device.getVendor().equalsIgnoreCase(
+                    vendorid)) {
+
+                list.addDevice(device);
+            }
+        }
+
+        return list;
+
+    } catch (LibUsbException | RuntimeException e) {
+
+        list.destroyDevices();
+
+        throw e;
+
+    } finally {
+
+        LibUsbLibrary.libUsb.libusb_free_device_list(
+            devs[0], 1
+        );
+    }
+}
 
   public void endSystem() {
     LibUsbLibrary.libUsb.libusb_exit(this.context);
@@ -137,31 +115,42 @@ public class UsbSystem {
   public static void checkError(String action, int error) throws LibUsbException {
     switch (error) {
     case -1:
-        throw new LibUsbException(action + " : I/O Errors");
+        throw new LibUsbException(action + " : I/O Errors", error);
     case -2:
-    	throw new LibUsbException(action + " : Invalid parameters");
+        throw new LibUsbException(action + " : Invalid parameters", error);
     case -3:
-    	throw new LibUsbException(action + " : Access error. No permission on device");
+        throw new LibUsbException(action + " : Access error. No permission on device", error);
     case -4:
-    	throw new LibUsbException(action + " : No device");
+        throw new LibUsbException(action + " : No device", error);
     case -5:
-    	throw new LibUsbException(action + " : Device Not found");
+        throw new LibUsbException(action + " : Device Not found", error);
     case -6:
-    	throw new LibUsbException(action + " : Device busy");
+        throw new LibUsbException(action + " : Device busy", error);
     case -7:
-    	throw new LibUsbException(action + " : Timeout");
+        throw new LibUsbException(action + " : Timeout", error);
     case -8:
-    	throw new LibUsbException(action + " : Overflow");
+        throw new LibUsbException(action + " : Overflow", error);
     case -9:
-    	throw new LibUsbException(action + " : Pipe error");
+        throw new LibUsbException(action + " : Pipe error", error);
     case -10:
-    	throw new LibUsbException(action + " : Interrupted by user");
+        throw new LibUsbException(action + " : Interrupted by user", error);
     case -11:
-    	throw new LibUsbException(action + " : No memory");
+        throw new LibUsbException(action + " : No memory", error);
     case -12:
-    	throw new LibUsbException(action + " : Not supported");
+        throw new LibUsbException(action + " : Not supported", error);
     case -99:
-    	throw new LibUsbException(action + " : Other");
+        throw new LibUsbException(action + " : Other", error);
+    default:
+
+    if (error < 0) {
+
+        throw new LibUsbException(
+            action + " : Unknown libusb error " + error,
+            error
+        );
+    }
+
+    break;
     }
   }
 }

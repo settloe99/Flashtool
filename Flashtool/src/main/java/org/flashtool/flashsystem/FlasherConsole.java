@@ -23,9 +23,9 @@ import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 public class FlasherConsole {
-	
+
 	private static String fsep = OS.getFileSeparator();
-	
+
 	public static void init(boolean withadb) {
 			log.info("Flashtool "+About.getVersion());
 			MainSWT.guimode=false;
@@ -65,7 +65,7 @@ public class FlasherConsole {
 		MyLogger.writeFile();
 		System.exit(0);
 	}
-	
+
 	public static void doRoot() {
         log.error("Legacy rooting is not included in this community release.");
         exit();
@@ -78,7 +78,7 @@ public class FlasherConsole {
 	public static void doRootpsneuter() {
         log.error("Legacy rooting is not included in this community release.");
     }
-	
+
 	public static void doGetIMEI() throws Exception {
 		Flasher f=null;
 		try {
@@ -87,17 +87,29 @@ public class FlasherConsole {
 			f = new S1Flasher(b,null);
 			log.info("Please connect your phone in flash mode");
 			while (!f.flashmode());
-			f.open(false);
-			log.info("IMEI : "+f.getPhoneProperty("IMEI"));
+			if (!f.open(false)) {
+
+                throw new java.io.IOException(
+                    "Unable to establish a diagnostic connection."
+                );
+            }
+
+            log.info("IMEI : "+f.getPhoneProperty("IMEI"));
 			f.close();
 			exit();
 		}
 		catch (Exception e) {
-			if (f!=null) f.close();
+			if (f != null) {
+                try {
+                    f.abortConnection();
+                } catch (Exception cleanupError) {
+                    e.addSuppressed(cleanupError);
+                }
+            }
 			throw e;
-		}		
+		}
 	}
-	
+
 	public static void doExtract(String file) {
 		try {
 			SinFile sin = new SinFile(new File(file));
@@ -124,19 +136,32 @@ public class FlasherConsole {
 			b.getMeta().setCategEnabled("SYSTEM", excludesys);
 			b.getMeta().setCategEnabled("KERNEL", excludekrnl);
 			log.info("Preparing files for flashing");
-			b.open();
-			f = new S1Flasher(b,null);
+			if (!b.open()) {
+
+                throw new java.io.IOException(
+                    "Unable to prepare firmware bundle."
+                );
+            }
+
+            f = new S1Flasher(b,null);
 			log.info("Please connect your phone in flash mode");
 			while (!f.flashmode());
-			f.open(false);
-			f.flash();
+            if (!f.open(false)) {
+
+                throw new java.io.IOException(
+                    "Unable to establish a flashing connection. "
+                    + "Flash operation aborted."
+                );
+            }
+
+            f.flash();
 			b.close();
 			exit();
 		}
 		catch (Exception e) {
 			if (f!=null) f.close();
 			throw e;
-		}		
+		}
 	}
 
 	public static void doIdent() {

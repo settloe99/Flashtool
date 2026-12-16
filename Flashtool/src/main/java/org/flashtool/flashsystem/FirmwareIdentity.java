@@ -14,6 +14,10 @@ public final class FirmwareIdentity {
         this.manifestDevice = manifestDevice;
     }
 
+    static FirmwareIdentity fromManifestDevice(String device) {
+        return new FirmwareIdentity(device);
+    }
+
     public static FirmwareIdentity read(JarFile archive)
             throws IOException {
 

@@ -14,8 +14,7 @@ public class USBFlashLinux {
 
 	public static void linuxOpen(String pid) throws IOException, Exception  {
 			log.info("Opening device for R/W");
-			JUsb.fillDevice(false);
-			JUsb.open();
+			JUsb.open(pid);
 			log.info("Device ready for R/W.");
 	}
 
@@ -28,14 +27,22 @@ public class USBFlashLinux {
 		}
 	}
 
-	public static void linuxWrite(byte[] array) throws IOException,X10FlashException {
-		try {
-			JUsb.writeBytes(array);
-		} catch (Exception e) {
-			// TODO Auto-generated catch block
-			e.printStackTrace();
-		}
-	}
+	public static void linuxWrite(byte[] array)
+            throws IOException, X10FlashException {
+
+        try {
+
+            JUsb.writeBytes(array);
+
+        } catch (Exception e) {
+
+            throw new IOException(
+                "USB write failed. Unable to transmit "
+                + array.length + " bytes.",
+                e
+            );
+        }
+    }
 
 	public static byte[] linuxRead(int length) throws LibUsbException {
     	return JUsb.readBytes(length);

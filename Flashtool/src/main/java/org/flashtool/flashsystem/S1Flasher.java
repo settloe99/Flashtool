@@ -51,6 +51,8 @@ public class S1Flasher implements Flasher {
     private boolean taopen = false;
     private boolean modded_loader=false;
     private String currentdevice = "";
+    private boolean liveConnectionIdentified = false;
+    private Object usbSession = null;
     private int maxS1packetsize = 0;
     private String serial = "";
     private Shell _curshell;
@@ -416,6 +418,23 @@ public class S1Flasher implements Flasher {
     	taopen = true;
     }
 
+    private void releaseUsbSession() {
+
+        liveConnectionIdentified = false;
+
+        Object token = usbSession;
+
+        usbSession = null;
+
+        USBFlash.close(token);
+    }
+
+    @Override
+    public void abortConnection() {
+
+        releaseUsbSession();
+    }
+
     public void closeTA() throws X10FlashException, IOException{
     	if (taopen) {
     		log.info("Closing TA partition");
@@ -694,6 +713,27 @@ public class S1Flasher implements Flasher {
     }
 
     public void flash() throws X10FlashException, IOException {
+
+        if (_bundle.simulate()) {
+            throw new IOException(
+                "Flash simulation is temporarily disabled "
+                + "pending safety validation."
+            );
+        }
+
+        FirmwareCompatibility.requireLiveManifestMatch(
+            liveConnectionIdentified
+                && USBFlash.owns(usbSession),
+            currentdevice,
+            _bundle.getDevice(),
+            model -> Devices.getDeviceFromVariant(model) != null
+        );
+
+        log.info(
+            "Firmware manifest and connected model match: "
+            + currentdevice
+        );
+
     	try {
 		    log.info("Start Flashing");
 		    sendLoader();
@@ -909,19 +949,47 @@ public class S1Flasher implements Flasher {
     }
 
     public void close() {
-    	try {
-    		endSession();
-    	}
-    	catch (Exception e) {}
-    	USBFlash.close();
+
+        liveConnectionIdentified = false;
+
+        if (!USBFlash.owns(usbSession)) {
+            return;
+        }
+
+        try {
+
+            endSession();
+
+        } catch (Exception e) {
+
+            log.debug("Unable to end S1 session", e);
+
+        } finally {
+
+            releaseUsbSession();
+        }
     }
 
     public void closeDevice(int par) {
-    	try {
-    		endSession(par);
-    	}
-    	catch (Exception e) {}
-    	USBFlash.close();
+
+        liveConnectionIdentified = false;
+
+        if (!USBFlash.owns(usbSession)) {
+            return;
+        }
+
+        try {
+
+            endSession(par);
+
+        } catch (Exception e) {
+
+            log.debug("Unable to end S1 session", e);
+
+        } finally {
+
+            releaseUsbSession();
+        }
     }
 
     public void hookDevice(boolean printProps) throws X10FlashException,IOException {
@@ -963,11 +1031,41 @@ public class S1Flasher implements Flasher {
     }
 
     public boolean open(boolean simulate) {
-    	if (simulate) return true;
+
+        if (USBFlash.owns(usbSession)) {
+
+            log.error(
+                "This flashing engine already owns a USB session."
+            );
+
+            return false;
+        }
+
+        usbSession = null;
+
+        liveConnectionIdentified = false;
+        currentdevice = "";
+        serial = "";
+        modded_loader = false;
+        phoneprops = null;
+        firstRead = "";
+        cmd01string = "";
+
+        if (simulate || _bundle.simulate()) {
+            log.warn(
+                "S1 protocol simulation is temporarily disabled "
+                + "pending safety validation."
+            );
+            return false;
+        }
     	LogProgress.initProgress(_bundle.getMaxLoaderProgress());
     	boolean found=false;
     	try {
-    		USBFlash.open("ADDE");
+            Object token = new Object();
+
+            USBFlash.open(token, "ADDE");
+
+            usbSession = token;
     		try {
 				log.info("Reading device information");
 				;
@@ -994,7 +1092,6 @@ public class S1Flasher implements Flasher {
                             + "Firmware model: " + _bundle.getDevice()
                             + "; connected device: " + currentdevice
                         );
-						close();
 						found = false;
 				}
 				else found=true;
@@ -1006,7 +1103,24 @@ public class S1Flasher implements Flasher {
     		e.printStackTrace();
     		found=false;
     	}
-    	return found;
+        if (found && (
+                currentdevice == null
+                || currentdevice.isBlank())) {
+
+            log.error(
+                "Unable to establish the connected hardware model."
+            );
+
+            found = false;
+        }
+
+        liveConnectionIdentified = found;
+
+        if (!found) {
+            releaseUsbSession();
+        }
+
+        return found;
     }
 
     public String getSerial() {
