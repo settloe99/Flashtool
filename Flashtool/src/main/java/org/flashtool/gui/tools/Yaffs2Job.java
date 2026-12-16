@@ -14,15 +14,15 @@ import lombok.extern.slf4j.Slf4j;
 public class Yaffs2Job extends Job {
 
 	String _fname = "";
-	
+
 	public void setFilename(String fname) {
 		_fname = fname;
 	}
-	
+
 	public Yaffs2Job(String name) {
 		super(name);
 	}
-	
+
     protected IStatus run(IProgressMonitor monitor) {
     	try {
 				int index = _fname.lastIndexOf(".yaffs2");
@@ -32,10 +32,17 @@ public class Yaffs2Job extends Job {
 				log.info("Extraction finished");
 				return Status.OK_STATUS;
     	}
-    	catch (Exception e) {
-    		e.printStackTrace();
-    		return Status.CANCEL_STATUS;
-    	}
+
+        catch (Exception e) {
+            log.error("YAFFS2 extraction failed", e);
+
+            return new Status(
+                IStatus.ERROR,
+                "org.flashtool",
+                "YAFFS2 extraction failed",
+                e
+            );
+        }
     }
 
 

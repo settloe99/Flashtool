@@ -40,7 +40,7 @@ public class SinEditor extends Dialog {
 	private Button button;
 	private FormData fd_btnClose;
 	private Composite composite;
-	
+
 	/**
 	 * Create the dialog.
 	 * @param parent
@@ -77,7 +77,7 @@ public class SinEditor extends Dialog {
 		shlSinEditor.setSize(528, 166);
 		shlSinEditor.setText("Sin Editor");
 		shlSinEditor.setLayout(new FormLayout());
-		
+
 		btnClose = new Button(shlSinEditor, SWT.NONE);
 		fd_btnClose = new FormData();
 		fd_btnClose.right = new FormAttachment(100, -10);
@@ -97,19 +97,19 @@ public class SinEditor extends Dialog {
 		fd_composite_1.left = new FormAttachment(0,10);
 		fd_composite_1.right = new FormAttachment(100, -10);
 		composite_1.setLayoutData(fd_composite_1);
-		
+
 		lblSinFile = new Label(composite_1, SWT.NONE);
 		GridData gd_lblSinFile = new GridData(SWT.RIGHT, SWT.CENTER, false, false, 1, 1);
 		gd_lblSinFile.widthHint = 62;
 		lblSinFile.setLayoutData(gd_lblSinFile);
 		lblSinFile.setText("Sin file :");
-		
+
 		sourceFile = new Text(composite_1, SWT.BORDER);
 		sourceFile.setEnabled(false);
 		GridData gd_sourceFile = new GridData(SWT.LEFT, SWT.CENTER, false, false, 1, 1);
 		gd_sourceFile.widthHint = 369;
 		sourceFile.setLayoutData(gd_sourceFile);
-		
+
 		button = new Button(composite_1, SWT.NONE);
 		button.addSelectionListener(new SelectionAdapter() {
 			@Override
@@ -143,14 +143,14 @@ public class SinEditor extends Dialog {
 		gd_button.widthHint = 34;
 		button.setLayoutData(gd_button);
 		button.setText("...");
-		
+
 		composite = new Composite(shlSinEditor, SWT.NONE);
 		composite.setLayout(new GridLayout(4, false));
 		FormData fd_composite = new FormData();
 		fd_composite.top = new FormAttachment(composite_1, 6);
 		fd_composite.left = new FormAttachment(0, 10);
 		composite.setLayoutData(fd_composite);
-		
+
 		btnDumpHeader = new Button(composite, SWT.NONE);
 		btnDumpHeader.addSelectionListener(new SelectionAdapter() {
 			@Override
@@ -165,7 +165,7 @@ public class SinEditor extends Dialog {
 		});
 		btnDumpHeader.setText("Dump header");
 		btnDumpHeader.setEnabled(false);
-		
+
 		btnNewButton_1 = new Button(composite, SWT.NONE);
 		btnNewButton_1.addSelectionListener(new SelectionAdapter() {
 			@Override
@@ -183,22 +183,43 @@ public class SinEditor extends Dialog {
 		});
 		btnNewButton_1.setText("Dump raw");
 		btnNewButton_1.setEnabled(false);
-		
-		btnDumpData = new Button(composite, SWT.NONE);
-		btnDumpData.addSelectionListener(new SelectionAdapter() {
-			@Override
-			public void widgetSelected(SelectionEvent e) {
-				try {
-					SinFile sinf = new SinFile(new File(sourceFile.getText()));
-					ExtractSinDataJob ej = new ExtractSinDataJob("Sin dump job");
-					ej.setSin(sinf);
-					ej.setMode("data");
-					ej.schedule();
-				}
-				catch (Exception ex) {
-				}
-			}
-		});
+
+        btnDumpData = new Button(composite, SWT.NONE);
+        btnDumpData.addSelectionListener(new SelectionAdapter() {
+            @Override
+            public void widgetSelected(SelectionEvent e) {
+                try {
+                    File selectedFile = new File(sourceFile.getText());
+
+                    log.info("SIN extraction requested: "
+                        + selectedFile.getAbsolutePath());
+
+                    if (!selectedFile.isFile()) {
+                        throw new java.io.FileNotFoundException(
+                            selectedFile.getAbsolutePath()
+                        );
+                    }
+
+                    SinFile sinf = new SinFile(selectedFile);
+
+                    log.info("SIN file initialised successfully.");
+                    log.info("SIN version: " + sinf.getVersion());
+
+                    ExtractSinDataJob ej =
+                        new ExtractSinDataJob("Sin dump job");
+
+                    ej.setSin(sinf);
+                    ej.setMode("data");
+                    ej.schedule();
+
+                    log.info("SIN extraction job scheduled.");
+
+                } catch (Exception ex) {
+                    log.error("Unable to start SIN data extraction", ex);
+                }
+            }
+        });
+
 		btnDumpData.setText("Extract data");
 		btnDumpData.setEnabled(false);
 		btnAdvanced = new Button(composite, SWT.NONE);

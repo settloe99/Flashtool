@@ -24,7 +24,7 @@ Source and project history: https://github.com/Androxyde/Flashtool and https://g
 |---|---|---|---|
 | `adb`, `fastboot` | Identical to the developer's Homebrew-installed Android Platform Tools copies at RC1 preparation | AOSP is predominantly Apache-2.0, but the exact platform-tools binaries and their included code require checking | Obtain official package notices, record exact binary release, validate any third-party bundled licensing and redistribution basis |
 | `libusbx-1.0.0.dylib` (and relative symlink) | Byte-identical to the Homebrew libusb development copy before relocation and signing | libusb project: LGPL-2.1-or-later | Include complete LGPL licence and applicable source / relinking information; document the changed install name applied to the packaged binary |
-| `unyaffs` | Byte-identical to Homebrew's `unyaffs` installed copy before packaging | Homebrew formula lists GPL-2.0-only | Verify precise source version, include GPLv2 licence and corresponding source/offer as required, distinguish separately executed utility from main Java programme |
+| `unyaffs` | RC1 used the Homebrew executable. RC3 macOS ARM64 executable is built from verified, unmodified unyaffs 0.9.7 source retained in `third_party/unyaffs/`, with build instructions in `scripts/build-unyaffs-macos-arm64.sh` | GPL-2.0-only; separately executed native utility | Include licence and corresponding source with public distribution; validate older macOS compatibility and extraction safety. Windows and Linux binary provenance remains outstanding |
 
 References: https://source.android.com/docs/setup/about/faqs ; https://android.googlesource.com/platform/packages/modules/adb/ ; https://github.com/libusb/libusb ; https://formulae.brew.sh/formula/unyaffs
 

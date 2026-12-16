@@ -38,8 +38,8 @@ public class SinFile {
 	public org.flashtool.parsers.sin.v2.SinParser sinv2 = null;
 	public org.flashtool.parsers.sin.v3.SinParser sinv3 = null;
 	public org.flashtool.parsers.sin.v4.SinParser sinv4 = null;
-	
-	
+
+
 	public SinFile(File f) throws SinFileException {
 		sinfile = f;
 
@@ -51,7 +51,7 @@ public class SinFile {
               + "byte memId;"
               + "byte compression;"
               + "int hashLen;"
-        );		
+        );
 
 		JBBPParser sinParserV2 = JBBPParser.prepare(
 			    "byte multipleHeaders;"
@@ -61,7 +61,7 @@ public class SinFile {
               + "byte memId;"
               + "byte compression;"
               + "int hashLen;"
-        );		
+        );
 
 		JBBPParser sinParserV3 = JBBPParser.prepare(
 			    "byte[3] magic;"
@@ -76,7 +76,7 @@ public class SinFile {
 			    "byte[2] magic;"
         );
 
-		
+
 		try {
 			openStreams();
 			version = sinStream.readByte();
@@ -88,7 +88,7 @@ public class SinFile {
 				sinv1.parseHash(sinStream);
 				closeStreams();
 			}
-			if (version==2) {
+			else if (version==2) {
 				sinv2 = sinParserV2.parse(sinStream).mapTo(new org.flashtool.parsers.sin.v2.SinParser());
 				sinv2.setLength(sinfile.length());
 				sinv2.setFile(sinfile);
@@ -96,7 +96,7 @@ public class SinFile {
 				sinv2.parseHash(sinStream);
 				closeStreams();
 			}
-			if (version==3) {
+			else if (version==3) {
 				sinv3 = sinParserV3.parse(sinStream).mapTo(new org.flashtool.parsers.sin.v3.SinParser());
 				sinv3.setLength(sinfile.length());
 				sinv3.setFile(sinfile);
@@ -135,10 +135,10 @@ public class SinFile {
 		if (sinv4!=null) {
 			return sinv4.getHeader();
 		}
-		return null;		
+		return null;
 	}
-	
-	
+
+
 	public byte getPartitionType() {
 		if (sinv1!=null) {
 			return sinv1.payloadType;
@@ -173,7 +173,7 @@ public class SinFile {
 			return "MMC";
 		return String.valueOf(getPartitionType());
 	}
- 
+
 	public void closeStreams() {
 		try {
 			sinStream.close();
@@ -185,13 +185,13 @@ public class SinFile {
 			bin.close();
 		} catch (Exception e) {}
 	}
-	
+
 	public void openStreams() throws FileNotFoundException, IOException {
 		closeStreams();
 		fin=new FileInputStream(sinfile);
 		sinStream = new JBBPBitInputStream(fin);
 	}
-	
+
 	public String getName() {
 		return sinfile.getName();
 	}
@@ -227,7 +227,7 @@ public class SinFile {
 		}
 		return builder.toString();
 	}
-	
+
 	public String getType() {
 		if (sinv1!=null) {
 			if (new String(sinv1.cert).contains("S1_Loader")) return "LOADER";
@@ -243,7 +243,7 @@ public class SinFile {
 		}
 		return "";
 	}
-	
+
 	public int getHeaderLength() {
 		if (sinv1!=null) {
 			return sinv1.headerLen;
@@ -256,7 +256,7 @@ public class SinFile {
 		}
 		return 0;
 	}
-	
+
 	public boolean hasPartitionInfo() {
 		if (sinv1!=null) {
 			return sinv1.hasPartitionInfo();
@@ -285,7 +285,7 @@ public class SinFile {
 		}
 		else return null;
 	}
-	
+
 	public int getDataOffset() {
 		if (sinv1!=null) {
 			return sinv1.headerLen;
@@ -309,9 +309,9 @@ public class SinFile {
 		if (sinv3!=null) {
 			return sinv3.getDataType();
 		}
-		return "";		
+		return "";
 	}
-	
+
 	public long getDataSize() throws IOException{
 		if (sinv1!=null) {
 			return sinv1.getDataSize()/1024/1024;
@@ -360,7 +360,7 @@ public class SinFile {
 	public String getShortName() {
 		return SinFile.getShortName(this.getName());
 	}
-	
+
 	public static String getShortName(String pname) {
 		String name = pname;
 		int extpos = name.lastIndexOf(".");
@@ -420,11 +420,11 @@ public class SinFile {
 		totalread=getHeaderLength();
 		partcount=0;
 	}
-	
+
 	public boolean hasData() throws IOException {
 		return totalread < sinfile.length();
 	}
-	
+
 	public void closeFromSending() {
 		try {
 			bin.close();
@@ -441,7 +441,7 @@ public class SinFile {
 			partcount++;
 			return buf;
 	}
-	
+
 	public void unpackContent() throws IOException {
 		if (getVersion()==4) {
 			Archiver archiver = ArchiverFactory.createArchiver(ArchiveFormat.TAR, CompressionType.GZIP);
@@ -451,7 +451,7 @@ public class SinFile {
 			archiver.extract(sinfile.getAbsoluteFile(), unpackFolder);
 		}
 	}
-	
+
 	public String getPartitionName() {
 		if (getVersion()==4) {
 			Archiver archiver = ArchiverFactory.createArchiver(ArchiveFormat.TAR, CompressionType.GZIP);
@@ -464,7 +464,7 @@ public class SinFile {
 		}
 		return "";
 	}
-	
+
 	public TarArchiveInputStream getTarInputStream() throws FileNotFoundException, IOException {
 		if (sinv4.isGZipped())
 			return new TarArchiveInputStream(new GzipCompressorInputStream(new FileInputStream(sinfile)));

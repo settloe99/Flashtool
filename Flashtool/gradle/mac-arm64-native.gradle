@@ -4,11 +4,23 @@
 ext.stagePinnedMacArm64Native = { File nativeRoot ->
     File cache = new File(System.getProperty('user.home'), '.cache/flashtool/mac-arm64')
 
+    // unyaffs is built from verified source retained in the repository.
+    // Other native dependencies continue to use the pinned build cache.
+    def resolveNativeSource = { String relative ->
+        if (relative == 'unyaffs') {
+            return project.file(
+                'src/main/resources/native/mac/FlashTool.app/Contents/MacOS/x10flasher_native/unyaffs'
+            )
+        }
+
+        return new File(cache, relative)
+    }
+
     // SHA-256 of the four source files tested in preview1 (before signing/patching libusb).
     Map<String, String> locked = [
         'adb'                         : '1811e253b21b12cbfda7201ebaf86c10e7ddcb5c606a7a81f7c82b4c429c2d3b',
         'fastboot'                    : 'c97aa28970ba9a46023a8ca52a78dd6547c2c1c4133f9715d4fe551e1dfae152',
-        'unyaffs'                     : '2fbbc14dc68350f7d7a16959252878ba07a0f6f547ce253783fe5df1cf5e9ad8',
+        'unyaffs'                     : 'd966f9305a822b714eeb73f2d20180aa583e143941093943ce6b9aa2b09569ae',
         'udev/libusbx-1.0.0.dylib'    : 'd4d61d9f4e5291e64c09783cb61bd1b4c67e202b514f40989504a5852f7560b9'
     ]
 
@@ -20,9 +32,15 @@ ext.stagePinnedMacArm64Native = { File nativeRoot ->
 
     // Check every input before overwriting any assembled application files.
     locked.each { String relative, String expected ->
-        File src = new File(cache, relative)
+        File src = resolveNativeSource(relative)
         if (!src.isFile()) {
-            throw new GradleException("Missing pinned native dependency: ${src}\nRun bootstrap-mac-arm64-native.sh on the build machine.")
+            String instructions = relative == 'unyaffs'
+                ? 'Run bash scripts/build-unyaffs-macos-arm64.sh from the repository root.'
+                : 'Run bootstrap-mac-arm64-native.sh on the build machine.'
+
+            throw new GradleException(
+                "Missing pinned native dependency: ${src}\n${instructions}"
+            )
         }
         String found = sha256(src)
         if (found != expected) {
@@ -31,7 +49,7 @@ ext.stagePinnedMacArm64Native = { File nativeRoot ->
     }
 
     locked.each { String relative, String expected ->
-        File src = new File(cache, relative)
+        File src = resolveNativeSource(relative)
         File dst = new File(nativeRoot, relative)
         dst.parentFile.mkdirs()
         java.nio.file.Files.copy(src.toPath(), dst.toPath(),

@@ -40,7 +40,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class OS {
 
-	
+
 	public static String RC4Key = "DoL6FBfnYcNJBjH31Vnz6lKATTaDGe4y";
 	public static String AESKey = "qAp!wmvl!cOS7xSQV!aoR7Qz*neY^5Sx";
 	public static String AESIV  = "5621616F5237517A21634F5337785351";
@@ -52,11 +52,11 @@ public class OS {
 	public static void writeToFile(InputStream is, File f) throws IOException {
 		FileUtils.copyInputStreamToFile(is, f);
 	}
-	
+
 	public static void deleteDirectory(File directory) throws IOException {
 		FileUtils.deleteDirectory(directory);
 	}
-	
+
 	public static String getName() {
 		  String os = "";
 		  if (System.getProperty("os.name").toLowerCase().indexOf("windows") > -1) {
@@ -70,34 +70,79 @@ public class OS {
 	}
 
 	public static String getTimeStamp() {
-    	DateFormat df = new SimpleDateFormat("yyyy-MM-dd");  
-    	df.setTimeZone( TimeZone.getTimeZone("PST"));  
-    	String date = ( df.format(new Date()));    
-    	DateFormat df1 = new SimpleDateFormat("hh-mm-ss") ;    
-    	df1.setTimeZone( TimeZone.getDefault()) ;  
+        DateFormat df = new SimpleDateFormat("yyyy-MM-dd");
+        df.setTimeZone( TimeZone.getTimeZone("PST"));
+        String date = ( df.format(new Date()));
+        DateFormat df1 = new SimpleDateFormat("hh-mm-ss") ;
+        df1.setTimeZone( TimeZone.getDefault()) ;
     	String time = ( df1.format(new Date()));
     	return date+"_"+time;
     }
 
-	public static void unyaffs(String yaffsfile, String folder) {
-		try {
-			File f = new File(folder);
-			if (!f.exists()) f.mkdirs();
-			else if (f.isFile()) throw new IOException("destination must be a folder");
-			ProcessBuilderWrapper command = new ProcessBuilderWrapper(new String[] {getWorkDir()+File.separator+"x10flasher_lib"+File.separator+"unyaffs",yaffsfile,folder},false);
-		}
-		catch (Exception e) {
-			log.warn("Failed : "+e.getMessage());
-		}
-	}
-	
+    public static void unyaffs(String yaffsfile, String folder)
+            throws Exception {
+
+        File source = new File(yaffsfile);
+        File destination = new File(folder);
+
+        String executableName = OS.getName().equals("windows")
+            ? "unyaffs.exe"
+            : "unyaffs";
+
+        File executable = new File(
+            getWorkDir() + File.separator + "x10flasher_native",
+            executableName
+        );
+
+        if (!source.isFile()) {
+            throw new IOException(
+                "YAFFS2 image not found: " + source.getAbsolutePath()
+            );
+        }
+
+        if (!executable.isFile()) {
+            throw new IOException(
+                "YAFFS2 extractor not found: "
+                + executable.getAbsolutePath()
+            );
+        }
+
+        if (!destination.isDirectory() && !destination.mkdirs()) {
+            throw new IOException(
+                "Unable to create extraction directory: "
+                + destination.getAbsolutePath()
+            );
+        }
+
+        log.info("Using YAFFS2 extractor: "
+            + executable.getAbsolutePath());
+
+        ProcessBuilderWrapper command = new ProcessBuilderWrapper(
+            new String[] {
+                executable.getAbsolutePath(),
+                source.getAbsolutePath(),
+                destination.getAbsolutePath()
+            },
+            false
+        );
+
+        if (command.getStatus() != 0) {
+            throw new IOException(
+                "YAFFS2 extraction failed with exit code "
+                + command.getStatus()
+                + "\n" + command.getStdOut()
+                + "\n" + command.getStdErr()
+            );
+        }
+    }
+
 	public static String getPathAdb() {
 		if (OS.getName().equals("windows"))
 			return new File(System.getProperty("user.dir")+File.separator+"x10flasher_native"+File.separator+"adb.exe").getAbsolutePath();
 		else
 			return new File(System.getProperty("user.dir")+File.separator+"x10flasher_native"+File.separator+"adb").getAbsolutePath();
 	}
-	
+
 	public static String getPathBin2Sin() {
 		if (OS.getName().equals("windows"))
 			return new File(System.getProperty("user.dir")+File.separator+"x10flasher_native"+File.separator+"bin2sin.exe").getAbsolutePath();
@@ -125,12 +170,12 @@ public class OS {
 	   else
 		   return new File(System.getProperty("user.dir")+fsep+"x10flasher_native"+fsep+"fastboot").getAbsolutePath();
 	}
-	
+
 	public static String getPathXperiFirm() {
 		String fsep = OS.getFileSeparator();
 		return new File(OS.getFolderUserFlashtool()+fsep+"XperiFirm.exe").getAbsolutePath();
 	}
-	
+
 	public static String getWorkDir() {
 		return System.getProperty("user.dir");
 	}
@@ -168,7 +213,7 @@ public class OS {
 			is = new FileInputStream(f);
 			while( (read = is.read(buffer)) > 0) {
 				digest.update(buffer, 0, read);
-			}		
+			}
 			byte[] sha256 = digest.digest();
 			BigInteger bigInt = new BigInteger(1, sha256);
 			String output = bigInt.toString(32);
@@ -189,20 +234,20 @@ public class OS {
 			}
 		}
 	}
-	
+
 	public static void copyfile(String srFile, String dtFile){
 		  try{
 		  File f1 = new File(srFile);
 		  File f2 = new File(dtFile);
 		  if (!f1.getAbsolutePath().equals(f2.getAbsolutePath())) {
 			  InputStream in = new FileInputStream(f1);
-			  
+
 			  //For Append the file.
 			//  OutputStream out = new FileOutputStream(f2,true);
-	
+
 			  //For Overwrite the file.
 			  OutputStream out = new FileOutputStream(f2);
-	
+
 			  byte[] buf = new byte[1024];
 			  int len;
 			  while ((len = in.read(buf)) > 0){
@@ -216,10 +261,10 @@ public class OS {
 			  log.error(ex.getMessage() + " in the specified directory.");
 		  }
 		  catch(IOException e){
-			  log.error(e.getMessage());  
+			  log.error(e.getMessage());
 		  }
 	}
-	
+
 	public static long getAlder32(File f) {
 		try {
 			FileInputStream inputStream = new FileInputStream(f);
@@ -245,7 +290,7 @@ public class OS {
 			is = new FileInputStream(f);
 			while( (read = is.read(buffer)) > 0) {
 				digest.update(buffer, 0, read);
-			}		
+			}
 			byte[] md5sum = digest.digest();
 			BigInteger bigInt = new BigInteger(1, md5sum);
 			String output = bigInt.toString(16);
@@ -266,7 +311,7 @@ public class OS {
 			}
 		}
 	}
-	
+
 	public static String getVersion() {
 		return System.getProperty("os.version");
 	}
@@ -274,13 +319,13 @@ public class OS {
 	public static String getFileSeparator() {
 		return System.getProperty("file.separator");
 	}
-	
+
 	public static String getWinDir() {
 		if (System.getenv("WINDIR")==null) return System.getenv("SYSTEMROOT");
 		if (System.getenv("WINDIR").length()==0) return System.getenv("SYSTEMROOT");
 		return System.getenv("WINDIR");
 	}
-	
+
 	public static String getSystem32Dir() {
 		return getWinDir()+getFileSeparator()+"System32";
 	}
@@ -297,7 +342,7 @@ public class OS {
 	    return fileTree;
 	}
 
-	
+
 	public static byte[] copyBytes(byte[] arr, int length)
 	{
 		byte[] newArr = null;
@@ -323,7 +368,7 @@ public class OS {
 		try {
 			byte[] empty = new byte[65*1024];
 			for (int i=0; i<empty.length;i++)
-				empty[i] = fill;		
+				empty[i] = fill;
 			// Creation of empty file
 			File f = new File(fname);
 			f.delete();
@@ -351,7 +396,7 @@ public class OS {
 	}
 
 	public static String padRight(String s, int n) {
-	     return String.format("%1$-" + n + "s", s);  
+	     return String.format("%1$-" + n + "s", s);
 	}
 
 	public static void ZipExplodeToFolder(String zippath) throws FileNotFoundException, IOException  {
@@ -429,7 +474,7 @@ public class OS {
 
     // List all threads and recursively list all subgroup
     public static void listThreads(ThreadGroup group, String indent) {
-        System.out.println(indent + "Group[" + group.getName() + 
+        System.out.println(indent + "Group[" + group.getName() +
         		":" + group.getClass()+"]");
         int nt = group.activeCount();
         Thread[] threads = new Thread[nt*2 + 10]; //nt is not accurate
@@ -438,7 +483,7 @@ public class OS {
         // List every thread in the group
         for (int i=0; i<nt; i++) {
             Thread t = threads[i];
-            System.out.println(indent + "  Thread[" + t.getName() 
+            System.out.println(indent + "  Thread[" + t.getName()
             		+ ":" + t.getClass() + "]");
         }
 
@@ -451,7 +496,7 @@ public class OS {
             listThreads(groups[i], indent + "  ");
         }
     }
-    
+
     public static Manifest getManifest( Class<?> cl ) {
         InputStream inputStream = null;
         try {
@@ -481,7 +526,7 @@ public class OS {
           }
         }
       }
-    
+
     public static String getChannel() {
 	    Enumeration resEnum;
 	    try {
@@ -506,7 +551,7 @@ public class OS {
 	    } catch (IOException e1) {
 	        // Silently ignore wrong manifests on classpath?
 	    }
-	    return null; 
+	    return null;
     }
 
     public static void decrypt(File infile) throws InvalidKeyException, NoSuchAlgorithmException, NoSuchPaddingException {
@@ -594,7 +639,7 @@ public class OS {
 
 	  public static String getFolderMyDevices() {
 		  new File(OS.getFolderUserFlashtool()+File.separator+"mydevices").mkdirs();
-		  return OS.getFolderUserFlashtool()+File.separator+"mydevices";		  
+		  return OS.getFolderUserFlashtool()+File.separator+"mydevices";
 	  }
 
 	  public static String getFolderRegisteredDevices() {
@@ -608,7 +653,7 @@ public class OS {
 	      }
 	      OS.ZipExplodeTo(new BufferedInputStream(url.openStream()),new File(OS.getFolderUserFlashtool()));
 	  }
-	  
+
 	  public static void copyInputStream(InputStream in, OutputStream out) throws IOException {
 	      byte[] buffer = new byte[1024];
 	      int len = in.read(buffer);
