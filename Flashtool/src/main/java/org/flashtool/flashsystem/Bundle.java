@@ -50,15 +50,17 @@ public final class Bundle {
     private boolean bootdeliveryflashed=false;
     private XMLBootDelivery xmlb;
     private XMLPartitionDelivery xmlp;
+    private FirmwarePreparationWorkspace
+        preparationWorkspace = null;
 
     public String getJarName() {
     	return _firmware.getName();
     }
-    
+
     public Bundle() {
     	_meta = new BundleMetaData();
     }
-    
+
     public Bundle(String path, int type) throws Exception {
     	feed(path,type);
     }
@@ -67,17 +69,17 @@ public final class Bundle {
     	_meta = meta;
     	feedFromMeta();
     }
-    
+
     public Bundle(String path, int type, BundleMetaData meta) throws Exception {
     	_meta = meta;
     	feed(path,type);
     }
-    
+
     private void feed(String path, int type) throws Exception {
     	if (type==JARTYPE) feedFromJar(path);
-    	if (type==FOLDERTYPE) feedFromFolder(path);    	
+        if (type==FOLDERTYPE) feedFromFolder(path);
     }
-    
+
 	private void feedFromJar(String path) {
 		try {
 			_firmware = new JarFile(path);
@@ -181,11 +183,11 @@ public final class Bundle {
 		}
 		return v.elements();
 	}
-		
+
 	public boolean isBootDeliveryFlashed() {
 		return bootdeliveryflashed;
 	}
-	
+
 	public void setBootDeliveryFlashed(boolean flashed) {
 		bootdeliveryflashed=flashed;
 	}
@@ -245,20 +247,20 @@ public final class Bundle {
 	public boolean simulate() {
 		return _simulate;
 	}
-	
+
 	public void setVersion(String version) {
 		_version=version;
 	}
-	
+
 	public void setBranding(String branding) {
 		_branding=branding;
-		
+
 	}
-	
+
 	public void setDevice(String device) {
 		_device=device;
 	}
-	
+
 	public void setCDA(String cda) {
 		_cda = cda;
 	}
@@ -266,12 +268,12 @@ public final class Bundle {
 	public void setRevision(String revision) {
 		_revision = revision;
 	}
-	
+
 	public void setCmd25(String value) {
 		_cmd25 = value;
 		if (_cmd25==null) _cmd25="false";
 	}
-	
+
 	public boolean hasCmd25() {
 		try {
 			return _cmd25.equals("true");
@@ -294,7 +296,7 @@ public final class Bundle {
 			return false;
 		}
 	}
-	
+
 	public void createFTF() throws Exception {
 		File ftf = new File(OS.getFolderFirmwares()+File.separator+_device+"_"+_version+"_"+(_cda.length()>0?_cda:_branding)+(_revision.length()>0?("_"+_revision):"")+".ftf");
 		if (ftf.exists()) throw new Exception("Bundle already exists");
@@ -421,14 +423,14 @@ public final class Bundle {
 	    parent.add(l2);
 	    parent.add(l3);
 	    Torrent torrent = Torrent.create(ftf, null, new URI("udp://tracker.openbittorrent.com:80/announce"), "FlashTool");
-	    FileOutputStream fout =new FileOutputStream(new File(ftf.getAbsolutePath()+".torrent")); 
+	    FileOutputStream fout =new FileOutputStream(new File(ftf.getAbsolutePath()+".torrent"));
 	    torrent.save(fout);
 	    fout.flush();
 	    fout.close();
 	    log.info("Torrent file creation finished");
 	    LogProgress.initProgress(0);
 	}
-	
+
 	public long getMaxLoaderProgress() {
 		int maxdatasize=0;
 		int maxloadersize=0;
@@ -498,94 +500,231 @@ public final class Bundle {
 		    return totalsize;
 	}
 
-	public boolean open() {
-		try {
-			log.info("Preparing files for flashing");
-			
-			OS.deleteDirectory(new File(OS.getFolderFirmwaresPrepared()));
-			File f = new File(OS.getFolderFirmwaresPrepared());
-			f.mkdir();
-			log.debug("Created the "+f.getName()+" folder");
-			LogProgress.initProgress(_meta.getAllEntries(true).size());
-			Iterator<Category>  entries = _meta.getAllEntries(true).iterator();
-			while (entries.hasNext()) {
-				LogProgress.updateProgress();
-				Category categ = entries.next();
-				Iterator<BundleEntry> icateg = categ.getEntries().iterator();
-				while (icateg.hasNext()) {
-					BundleEntry bf = icateg.next();
-					bf.saveTo(OS.getFolderFirmwaresPrepared());
-					if (bf.getCategory().equals("BOOT_DELIVERY")) {
-						xmlb = new XMLBootDelivery(new File(bf.getAbsolutePath()));
-						Enumeration files = xmlb.getFiles();
-						while (files.hasMoreElements()) {
-							String file = (String)files.nextElement();
-							try {
-								JarEntry j = _firmware.getJarEntry("boot/"+file);
-								BundleEntry bent = new BundleEntry(_firmware,j);
-								bent.saveTo(OS.getFolderFirmwaresPrepared());
-							} catch (NullPointerException npe) {
-								JarEntry j = _firmware.getJarEntry("boot/"+file+"b");
-								BundleEntry bent = new BundleEntry(_firmware,j);
-								bent.saveTo(OS.getFolderFirmwaresPrepared());
-							}
-						}
-					}
-					if (bf.getCategory().equals("PARTITION_DELIVERY")) {
-						xmlp = new XMLPartitionDelivery(new File(bf.getAbsolutePath()));
-						Enumeration files = xmlp.getFiles();
-						while (files.hasMoreElements()) {
-							String file = (String)files.nextElement();
-							JarEntry j = _firmware.getJarEntry("partition/"+file);
-							BundleEntry bent = new BundleEntry(_firmware,j);
-							bent.saveTo(OS.getFolderFirmwaresPrepared());
-						}
-					}
-				}
-			}
-			if (hasLoader())
-				getLoader().saveTo(OS.getFolderFirmwaresPrepared());
-			if (hasFsc()) {
-				getFsc().saveTo(OS.getFolderFirmwaresPrepared());
-			}
-			LogProgress.initProgress(0);
-			return true;
-		}
-		catch (Exception e) {
-			e.printStackTrace();
-			log.error(e.getMessage());
-			LogProgress.initProgress(0);
-			return false;
-		}
+    public synchronized boolean open() {
+
+        if (preparationWorkspace != null) {
+
+            log.error(
+                "Firmware bundle is already prepared."
+            );
+
+            return false;
+        }
+
+        if (_firmware == null) {
+
+            log.error(
+                "No firmware archive is available."
+            );
+
+            return false;
+        }
+
+        try {
+
+            log.info("Preparing files for flashing");
+
+            preparationWorkspace =
+                FirmwarePreparationWorkspace.create(
+                    _firmware
+                );
+
+            log.debug(
+                "Created isolated preparation workspace: "
+                + preparationWorkspace.directory()
+            );
+
+            LogProgress.initProgress(
+                _meta.getAllEntries(true).size()
+            );
+
+            Iterator<Category> entries =
+                _meta.getAllEntries(true).iterator();
+
+            while (entries.hasNext()) {
+
+                LogProgress.updateProgress();
+
+                Category categ = entries.next();
+
+                Iterator<BundleEntry> icateg =
+                    categ.getEntries().iterator();
+
+                while (icateg.hasNext()) {
+
+                    BundleEntry bf = icateg.next();
+
+                    bf.saveTo(preparationWorkspace);
+
+                    if (bf.getCategory().equals(
+                            "BOOT_DELIVERY")) {
+
+                        xmlb = new XMLBootDelivery(
+                            new File(bf.getAbsolutePath())
+                        );
+
+                        Enumeration files = xmlb.getFiles();
+
+                        while (files.hasMoreElements()) {
+
+                            String file =
+                                (String) files.nextElement();
+
+                            JarEntry j = _firmware.getJarEntry(
+                                "boot/" + file
+                            );
+
+                            if (j == null) {
+
+                                j = _firmware.getJarEntry(
+                                    "boot/" + file + "b"
+                                );
+                            }
+
+                            if (j == null) {
+
+                                throw new IOException(
+                                    "Missing boot delivery entry: "
+                                    + file
+                                );
+                            }
+
+                            BundleEntry bent =
+                                new BundleEntry(_firmware, j);
+
+                            bent.saveTo(
+                                preparationWorkspace
+                            );
+                        }
+                    }
+
+                    if (bf.getCategory().equals(
+                            "PARTITION_DELIVERY")) {
+
+                        xmlp = new XMLPartitionDelivery(
+                            new File(bf.getAbsolutePath())
+                        );
+
+                        Enumeration files = xmlp.getFiles();
+
+                        while (files.hasMoreElements()) {
+
+                            String file =
+                                (String) files.nextElement();
+
+                            JarEntry j = _firmware.getJarEntry(
+                                "partition/" + file
+                            );
+
+                            if (j == null) {
+
+                                throw new IOException(
+                                    "Missing partition delivery "
+                                    + "entry: " + file
+                                );
+                            }
+
+                            BundleEntry bent =
+                                new BundleEntry(_firmware, j);
+
+                            bent.saveTo(
+                                preparationWorkspace
+                            );
+                        }
+                    }
+                }
+            }
+
+            if (hasLoader()) {
+
+                getLoader().saveTo(
+                    preparationWorkspace
+                );
+            }
+
+            if (hasFsc()) {
+
+                getFsc().saveTo(
+                    preparationWorkspace
+                );
+            }
+
+            LogProgress.initProgress(0);
+
+            return true;
+
+        } catch (Exception e) {
+
+            try {
+
+                close();
+
+            } catch (Exception cleanupError) {
+
+                e.addSuppressed(cleanupError);
+            }
+
+            log.error("Firmware preparation failed", e);
+
+            LogProgress.initProgress(0);
+
+            return false;
+        }
     }
-	
-	public void close() {
-		if (_firmware !=null) {
-			File f=null;
-			Enumeration<JarEntry> e=_firmware.entries();
-			while (e.hasMoreElements()) {
-				JarEntry entry = e.nextElement();
-				String outname = OS.getFolderFirmwaresPrepared()+File.separator+entry.getName();
-				if (entry.getName().toUpperCase().endsWith(".SINB") || entry.getName().toUpperCase().endsWith(".TAB")) {
-					outname = outname.replace(".sinb", ".sin").replace(".tab", ".ta");
-				}
-				f = new File(outname);
-				if (f.exists())
-					f.delete();
-			}
-			f = new File(OS.getFolderFirmwaresPrepared()+File.separator+"boot");
-			if (f.exists())
-				f.delete();
-			f = new File(OS.getFolderFirmwaresPrepared());
-			if (f.exists())
-				f.delete();
-			try {
-				_firmware.close();
-			}
-			catch (IOException ioe) {ioe.printStackTrace();}
-		}
-	}
-	
+
+    public synchronized void close() {
+
+        IOException failure = null;
+
+        if (preparationWorkspace != null) {
+
+            try {
+
+                preparationWorkspace.close();
+
+                preparationWorkspace = null;
+
+            } catch (IOException e) {
+
+                failure = e;
+            }
+        }
+
+        if (_firmware != null) {
+
+            try {
+
+                _firmware.close();
+
+                _firmware = null;
+
+            } catch (IOException e) {
+
+                if (failure == null) {
+
+                    failure = e;
+
+                } else {
+
+                    failure.addSuppressed(e);
+                }
+            }
+        }
+
+        if (failure != null) {
+
+            log.error(
+                "Firmware bundle cleanup failed",
+                failure
+            );
+
+            throw new java.io.UncheckedIOException(
+                "Firmware bundle cleanup failed.",
+                failure
+            );
+        }
+    }
+
 	public BundleMetaData getMeta() {
 		return _meta;
 	}
@@ -597,11 +736,11 @@ public final class Bundle {
 	public String getVersion() {
 		return _version;
 	}
-	
+
 	public String toString() {
 	    return "Bundle for " + Devices.getVariantName(_device) + ". FW release : " + _version + ". Customization : " + _branding;
 	}
-	
+
 	public XMLBootDelivery getXMLBootDelivery() {
 		return xmlb;
 	}
@@ -609,11 +748,11 @@ public final class Bundle {
 	public XMLPartitionDelivery getXMLPartitionDelivery() {
 		return xmlp;
 	}
-	
+
 	public void setMaxBuffer(int value) {
 		maxbuffer=value;
 	}
-	
+
 	public int getMaxBuffer() {
 		return maxbuffer;
 	}

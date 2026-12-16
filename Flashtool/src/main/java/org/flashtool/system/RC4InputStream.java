@@ -41,6 +41,19 @@ public class RC4InputStream extends InputStream {
 		return localCipherInputStream.read(b);
 	}
 
+    @Override
+    public int read(byte[] b, int off, int len)
+            throws IOException {
+
+        return localCipherInputStream.read(b, off, len);
+    }
+
+    @Override
+    public void close() throws IOException {
+
+        localCipherInputStream.close();
+    }
+
 	@Override
 	public boolean markSupported() {
 		return localCipherInputStream.markSupported();

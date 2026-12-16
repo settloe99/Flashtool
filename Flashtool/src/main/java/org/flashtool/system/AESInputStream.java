@@ -29,7 +29,13 @@ public class AESInputStream extends InputStream {
 		this.in = in;
         SecretKeySpec secretKeySpec = new SecretKeySpec(Hashing.sha256().hashBytes(OS.AESKey.getBytes("UTF-8")).asBytes(), "AES");
     	IvParameterSpec ivParameterSpec = new IvParameterSpec(BaseEncoding.base16().decode(OS.AESIV));
-    	Cipher cipher = Cipher.getInstance("AES/CTR/NoPadding", "BC");
+        if (Security.getProvider("BC") == null) {
+            Security.addProvider(new BouncyCastleProvider());
+        }
+
+        Cipher cipher = Cipher.getInstance(
+            "AES/CTR/NoPadding", "BC"
+        );
     	cipher.init(Cipher.DECRYPT_MODE, secretKeySpec, ivParameterSpec);
         localCipherInputStream = new CipherInputStream(in, cipher);
 	}
@@ -43,6 +49,19 @@ public class AESInputStream extends InputStream {
 	public int read(byte[] b) throws IOException {
 		return localCipherInputStream.read(b);
 	}
+
+    @Override
+    public int read(byte[] b, int off, int len)
+            throws IOException {
+
+        return localCipherInputStream.read(b, off, len);
+    }
+
+    @Override
+    public void close() throws IOException {
+
+        localCipherInputStream.close();
+    }
 
 	@Override
 	public boolean markSupported() {

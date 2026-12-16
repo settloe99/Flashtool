@@ -1,74 +1,96 @@
 package org.flashtool.gui.tools;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Vector;
+
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
+
 import org.flashtool.flashsystem.SeusSinTool;
-import org.flashtool.gui.TARestore;
-import org.flashtool.system.OS;
-import org.flashtool.xmlcombiner.XmlCombiner;
 
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 public class DecryptJob extends Job {
 
-	boolean canceled = false;
-	Vector files;
-	
-	public DecryptJob(String name) {
-		super(name);
-	}
-	
-	public void setFiles(Vector f) {
-		files=f;
-	}
-	
-	
+    private Vector files;
+
+    public DecryptJob(String name) {
+        super(name);
+    }
+
+    public void setFiles(Vector files) {
+        this.files = files;
+    }
+
+    @Override
     protected IStatus run(IProgressMonitor monitor) {
-    	try {
-    		OS.deleteDirectory(new File(((File)files.get(0)).getParent()+File.separator+"decrypted"));
-    		String decryptfolder="";
-			for (int i=0;i<files.size();i++) {
-				File f = (File)files.get(i);
-				decryptfolder=f.getParentFile().getAbsolutePath()+File.separator+"decrypted";
-				log.info("Decrypting "+f.getName());
-				try {
-					SeusSinTool.decryptAndExtract(f.getAbsolutePath());
-				}
-				catch (Exception e) {
-					log.error(e.getMessage());
-				}
-			}
-			File update = new File(decryptfolder+File.separator+"update.xml");
-			File update1 = new File(decryptfolder+File.separator+"update1.xml");
-			File newupdate = new File(decryptfolder+File.separator+"update2.xml");
-			if (update.exists() && update1.exists()) {
-				XmlCombiner combiner = new XmlCombiner();
-				FileInputStream fi1 = new FileInputStream(update);
-				combiner.combine(fi1);
-				FileInputStream fi2 = new FileInputStream(update1);
-				combiner.combine(fi2);
-				FileOutputStream fo = new FileOutputStream(newupdate);
-				combiner.buildDocument(fo);
-				fi1.close();
-				fi2.close();
-				fo.close();
-				update.delete();
-				update1.delete();
-				newupdate.renameTo(update);
-			}
-			log.info("Decryption finished");
-			return Status.OK_STATUS;
-    	}
-    	catch (Exception e) {
-    		e.printStackTrace();
-    		return Status.CANCEL_STATUS;
-    	}
+
+        try {
+
+            if (files == null || files.isEmpty()) {
+
+                throw new IOException(
+                    "No firmware files selected."
+                );
+            }
+
+            List<Path> sources = new ArrayList<>();
+
+            Path parent = null;
+
+            for (Object selected : files) {
+
+                Path source = ((File) selected).toPath()
+                    .toAbsolutePath().normalize();
+
+                Path directory =
+                    source.getParent().toRealPath();
+
+                if (parent == null) {
+
+                    parent = directory;
+
+                } else if (!parent.equals(directory)) {
+
+                    throw new IOException(
+                        "All filesets must be selected "
+                            + "from the same directory."
+                    );
+                }
+
+                sources.add(source);
+            }
+
+            if (monitor.isCanceled()) {
+                return Status.CANCEL_STATUS;
+            }
+
+            Path destination =
+                SeusSinTool.decryptAndExtract(
+                    sources,
+                    parent.resolve("decrypted")
+                );
+
+            log.info(
+                "Decryption finished: " + destination
+            );
+
+            return Status.OK_STATUS;
+
+        } catch (Exception ex) {
+
+            log.error(
+                "Firmware extraction failed.", ex
+            );
+
+            return Status.CANCEL_STATUS;
+        }
     }
 }

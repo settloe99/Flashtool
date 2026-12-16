@@ -15,9 +15,9 @@ import org.flashtool.gui.About;
 import org.flashtool.gui.TARestore;
 import org.flashtool.system.OS;
 import org.flashtool.system.Proxy;
-import org.jdom2.Document;
-import org.jdom2.Element;
-import org.jdom2.input.SAXBuilder;
+
+
+
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -41,8 +41,7 @@ public class VersionCheckerJob extends Job {
 
 	public String getLatestRelease() {
 		try {
-			SAXBuilder builder = new SAXBuilder();
-			Document doc = null;
+
 			log.debug("Resolving github");
             if  (Proxy.canResolve("github.com")) {
             	log.debug("Finished resolving github. Result : Success");

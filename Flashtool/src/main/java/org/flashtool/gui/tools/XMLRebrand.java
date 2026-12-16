@@ -1,6 +1,6 @@
 package org.flashtool.gui.tools;
 
-import org.jdom2.input.SAXBuilder;
+
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -20,8 +20,7 @@ public class XMLRebrand {
 	private Document document;
 
 	public XMLRebrand(File xmlsource) throws IOException, JDOMException {
-		SAXBuilder builder = new SAXBuilder();
-		document = builder.build(xmlsource);
+		document = SecureFirmwareXml.read(xmlsource);
 	}
 
 	public Enumeration<String> getDevices() {

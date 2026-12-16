@@ -26,11 +26,11 @@ public class XMLBootConfig {
 	public XMLBootConfig(String name) {
 		_configname = name;
 	}
-	
+
 	public Vector getFiles() {
 		return files;
 	}
-	
+
 	public String getMatchingFile(String match) {
 		Vector<String> matched = new Vector<String>();
 		Iterator<String> file = files.iterator();
@@ -43,7 +43,7 @@ public class XMLBootConfig {
 			return (_folder.length()>0?_folder+"/":"")+matched.get(0);
 		return null;
 	}
-	
+
 	public void setFolder(String folder) {
 		_folder = folder+File.separator+"boot";
 	}
@@ -71,42 +71,102 @@ public class XMLBootConfig {
 		}
 		return otherfiles;
 	}
-	
+
 	public String getName() {
 		return _configname;
 	}
-	
+
 	public void setTA(String config) {
 		_configta = config;
 	}
-	
+
 	public String getTA() {
 		return (_folder.length()>0?_folder+"/":"")+_configta;
 	}
-	
+
 	public void addFile(String file) {
 		files.add(file);
 	}
-	
+
 	public int getFileCount() {
 		return files.size();
 	}
-	
-	public void setAttributes(String attribs) {
-		String[] list = attribs.split(";");
-		for (int i=0;i<list.length;i++) {
-			attributes.setProperty(list[i].split("=")[0], list[i].split("=")[1].replace("\"", ""));
-		}
-	}
-	
+
+    public void setAttributes(String attribs) {
+
+        if (attribs == null || attribs.isBlank()) {
+
+            throw new IllegalArgumentException(
+                "Missing boot configuration attributes."
+            );
+        }
+
+        Properties parsed = new Properties();
+
+        String[] list = attribs.split(";", -1);
+
+        for (int i = 0; i < list.length; i++) {
+
+            String entry = list[i].trim();
+
+            // Allow a trailing semicolon.
+            if (entry.isEmpty() && i == list.length - 1) {
+                continue;
+            }
+
+            int separator = entry.indexOf('=');
+
+            if (separator <= 0) {
+
+                throw new IllegalArgumentException(
+                    "Malformed boot configuration attribute."
+                );
+            }
+
+            String key = entry.substring(
+                0, separator
+            ).trim();
+
+            String value = entry.substring(
+                separator + 1
+            ).trim().replace("\"", "");
+
+            if (key.isEmpty() || value.isEmpty()) {
+
+                throw new IllegalArgumentException(
+                    "Empty boot configuration key or value."
+                );
+            }
+
+            if (parsed.containsKey(key)) {
+
+                throw new IllegalArgumentException(
+                    "Duplicate boot configuration attribute: "
+                    + key
+                );
+            }
+
+            parsed.setProperty(key, value);
+        }
+
+        if (parsed.isEmpty()) {
+
+            throw new IllegalArgumentException(
+                "No boot configuration attributes found."
+            );
+        }
+
+        attributes = parsed;
+    }
+
 	public String getAttribute(String att) {
 		return attributes.getProperty(att, " ");
 	}
-	
+
 	public void addMatcher(String attr, String value) {
 		matcher.setProperty(attr, value);
 	}
-	
+
 	public boolean matches(String otp_lock_status, String otp_data, String idcode, String plfroot) {
 		boolean check_otp_lock_status=true;
 		boolean check_otp_data=true;
@@ -120,7 +180,7 @@ public class XMLBootConfig {
 			check_idcode=idcode.substring(1).equals(getAttribute("IDCODE_1").substring(1));
 		if (attributes.containsKey("PLF_ROOT_1"))
 			check_plfroot=plfroot.equals(getAttribute("PLF_ROOT_1"));
-		return (check_otp_lock_status && check_otp_data && check_idcode && check_plfroot); 
+		return (check_otp_lock_status && check_otp_data && check_idcode && check_plfroot);
 	}
 
 	public boolean matchAttributes() {
@@ -156,7 +216,7 @@ public class XMLBootConfig {
 			}
 			if (!match) break;
 		}
-		if (!match) 
+		if (!match)
 			return 2;
 		else return 1;
 	}
@@ -175,16 +235,16 @@ public class XMLBootConfig {
 		Iterator<String> i = getOtherFiles().iterator();
 		while (i.hasNext()) {
 			String f = i.next();
-			if (f.length()>0) { 
+			if (f.length()>0) {
 			if (!new File(f).exists()) {
-				log.error("missing file "+f); 
+				log.error("missing file "+f);
 				return false;
 			}
 			}
 		}
 		return true;
 	}
-	
+
 	public String toString() {
 		StringBuilder sb = new StringBuilder();
 		sb.append("Name : "+_configname+" / TA : "+_configta+" / Attributes : "+attributes+" / Files : "+files);

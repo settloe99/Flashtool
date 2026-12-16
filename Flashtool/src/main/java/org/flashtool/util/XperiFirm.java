@@ -28,7 +28,6 @@ import org.flashtool.system.OS;
 import org.flashtool.system.ProcessBuilderWrapper;
 import org.flashtool.system.TextFile;
 import org.flashtool.system.XMLFwInfo;
-import org.flashtool.xmlcombiner.XmlCombiner;
 import org.jdom2.JDOMException;
 import lombok.extern.slf4j.Slf4j;
 
@@ -39,33 +38,62 @@ public class XperiFirm {
 
 	public static void run(Shell parent) throws IOException,JDOMException {
 			_parent = parent;
-			TextFile tf=null;
-			String version = null;
-			String downloadurl=null;
-			try {
-				File f = new File(OS.getFolderUserFlashtool()+File.separator+"XperiFirm.exe.config");
-				if (f.exists()) f.delete();
-				version = IOUtils.toString(new URL("http://www.iagucool.com/xperifirm/version"),Charset.forName("UTF-8"));
-				version = version.substring(0,version.indexOf("|"));
-				downloadurl = IOUtils.toString(new URL("http://www.iagucool.com/xperifirm/download"),Charset.forName("UTF-8"));
-				tf = new TextFile(OS.getFolderUserFlashtool()+File.separator+"XperiFirm.version","ISO8859-15");
-				tf.readLines();
-				if (!version.equals(tf.getLines().iterator().next())) {
-					tf.open(false);
-					log.info("Downloading latest XperiFirm");
-					OS.unpackArchive(new URL(downloadurl), new File(OS.getFolderUserFlashtool()));
-					tf.write(version);
-					tf.close();
-				}
-			} catch (Exception fne) {
-				if (tf!=null) {
-					tf.open(false);
-					log.info("Downloading latest XperiFirm");
-					OS.unpackArchive(new URL(downloadurl), new File(OS.getFolderUserFlashtool()));			tf.write(version);
-					tf.write(version);
-					tf.close();
-				}
-			}
+
+            File executable = new File(
+                OS.getPathXperiFirm()
+            );
+
+            if (!java.nio.file.Files.isRegularFile(
+                    executable.toPath(),
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+
+                throw new IOException(
+                    "XperiFirm is not installed at "
+                    + executable.getAbsolutePath()
+                    + ". Automatic downloading is disabled "
+                    + "for security reasons."
+                );
+            }
+
+            if (!OS.getName().equals("windows")) {
+
+                File wrapper = new File(
+                    OS.getPathXperiFirmWrapper()
+                );
+
+                if (!java.nio.file.Files.isRegularFile(
+                        wrapper.toPath(),
+                        java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                        || !wrapper.canRead()) {
+
+                    throw new IOException(
+                        "XperiFirm launcher script is missing "
+                        + "or unreadable: "
+                        + wrapper.getAbsolutePath()
+                    );
+                }
+            }
+
+            String confirmation = WidgetTask.openYESNOBox(
+                parent,
+                "Automatic XperiFirm updates are disabled.\n\n"
+                + "Only continue if you have independently "
+                + "obtained and verified this executable:\n\n"
+                + executable.getAbsolutePath()
+                + "\n\nLaunch XperiFirm?"
+            );
+
+            if (!Integer.toString(SWT.YES).equals(confirmation)) {
+
+                log.info("XperiFirm launch canceled.");
+
+                return;
+            }
+
+            log.info(
+                "Launching locally installed XperiFirm."
+            );
+
 			ProcessBuilderWrapper command=null;
 			try {
 				List<String> cmdargs = new ArrayList<String>();
@@ -113,48 +141,62 @@ public class XperiFirm {
 		BundleMetaData meta = new BundleMetaData();
 		meta.clear();
 		File srcdir = new File(sourcefolder);
-		File[] chld = srcdir.listFiles();
-		boolean xperifirmdecrypted=true;
-		String decryptfolder="";
-		String updatexml="";
-		for(int i = 0; i < chld.length; i++) {
-			if (chld[i].getName().toUpperCase().startsWith("FILE")) {
-				decryptfolder=chld[i].getParentFile().getAbsolutePath()+File.separator+"decrypted";
-				SeusSinTool.decryptAndExtract(chld[i].getAbsolutePath());
-				xperifirmdecrypted=false;
-			}
-		}
-		if (!xperifirmdecrypted) {
-			File update = new File(decryptfolder+File.separator+"update.xml");
-			File update1 = new File(decryptfolder+File.separator+"update1.xml");
-			File newupdate = new File(decryptfolder+File.separator+"update2.xml");
-			if (update.exists() && update1.exists()) {
-				XmlCombiner combiner = new XmlCombiner();
-				FileInputStream fi1 = new FileInputStream(update);
-				combiner.combine(fi1);
-				FileInputStream fi2 = new FileInputStream(update1);
-				combiner.combine(fi2);
-				FileOutputStream fo = new FileOutputStream(newupdate);
-				combiner.buildDocument(fo);
-				fi1.close();
-				fi2.close();
-				fo.close();
-				update.delete();
-				update1.delete();
-				newupdate.renameTo(update);
-			}
-		}
-		
-		if (!xperifirmdecrypted) {
-			srcdir = new File(sourcefolder+File.separator+"decrypted");
-			chld = srcdir.listFiles();
-		}
-		
-		for(int i = 0; i < chld.length; i++) {
-			if (chld[i].getName().toUpperCase().endsWith("FSC") || chld[i].getName().toUpperCase().endsWith("SIN") || (chld[i].getName().toUpperCase().endsWith("TA") && !chld[i].getName().toUpperCase().contains("SIMLOCK")) || (chld[i].getName().toUpperCase().endsWith("XML") && (!chld[i].getName().toUpperCase().contains("UPDATE") && !chld[i].getName().toUpperCase().contains("FWINFO")))) {
+        File[] chld = srcdir.listFiles();
+
+        if (chld == null) {
+
+            throw new IOException(
+                "Unable to read firmware download directory."
+            );
+        }
+
+        List<java.nio.file.Path> filesets =
+            new ArrayList<>();
+
+        for (File child : chld) {
+
+            if (child.getName().toUpperCase(
+                    java.util.Locale.ROOT
+                ).startsWith("FILE")) {
+
+                filesets.add(child.toPath());
+            }
+        }
+
+        java.nio.file.Path prepared;
+
+        if (filesets.isEmpty()) {
+
+            prepared =
+                SeusSinTool.prepareDownloadedDirectory(
+                    srcdir.toPath()
+                );
+
+        } else {
+
+            prepared = SeusSinTool.decryptAndExtract(
+                filesets,
+                srcdir.toPath().resolve("decrypted")
+            );
+        }
+
+        srcdir = prepared.toFile();
+        chld = srcdir.listFiles();
+
+        if (chld == null) {
+
+            throw new IOException(
+                "Unable to read prepared firmware directory."
+            );
+        }
+
+        String updatexml = "";
+
+        for (int i = 0; i < chld.length; i++) {
+            if (chld[i].getName().toUpperCase().endsWith("FSC") || chld[i].getName().toUpperCase().endsWith("SIN") || (chld[i].getName().toUpperCase().endsWith("TA") && !chld[i].getName().toUpperCase().contains("SIMLOCK")) || (chld[i].getName().toUpperCase().endsWith("XML") && (!chld[i].getName().toUpperCase().contains("UPDATE") && !chld[i].getName().toUpperCase().contains("FWINFO")))) {
 				meta.process(new BundleEntry(chld[i]));
 			}
-			if (chld[i].getName().toUpperCase().contains("UPDATE")) {
+			if (chld[i].getName().equalsIgnoreCase("update.xml")) {
 				updatexml=chld[i].getAbsolutePath();
 			}
 		}
@@ -167,35 +209,7 @@ public class XperiFirm {
 				}
 			}
 		}
-		
-		File srcpartzip = new File(srcdir.getAbsolutePath()+File.separator+"partition.zip");
-		
-		if (srcpartzip.exists()) {
-			ZipFile zip = new ZipFile(srcpartzip);
-    		log.info("Extracting "+zip.getName());
-			String subfolder = srcdir.getAbsolutePath()+File.separator+"partition";
-			new File(subfolder).mkdirs();
-			File xmlpartition = new File(subfolder+File.separator+"partition_delivery.xml");
-			PrintWriter fw = new PrintWriter(xmlpartition);
-			fw.println("<PARTITION_DELIVERY FORMAT=\"1\">");
-			fw.println(" <PARTITION_IMAGES>");
-			 Enumeration<? extends ZipEntry> entries = zip.entries();
-			 while ( entries.hasMoreElements() ) {
-				 ZipEntry entry = entries.nextElement();
-				 fw.println("   <FILE PATH=\""+entry.getName()+"\"/>");
-	    		 InputStream entryStream = zip.getInputStream(entry);
-	    		 File out = new File(subfolder+File.separator+entry.getName());
-	    		 OS.writeToFile(entryStream, out);
-	    		 entryStream.close();
-			 }
-			fw.println(" </PARTITION_IMAGES>");
-			fw.println("</PARTITION_DELIVERY>");
-			fw.flush();
-			fw.close();
-			 zip.close();
-			 srcpartzip.delete();
-		}
-		
+
 		File srcpartdir = new File(srcdir.getAbsolutePath()+File.separator+"partition");
 		if (srcpartdir.exists()) {
 			chld = srcpartdir.listFiles();
@@ -218,14 +232,14 @@ public class XperiFirm {
 		if (!b.hasFsc()) {
 			DeviceEntry dev = Devices.getDeviceFromVariant(info.getModel());
 			if (dev!=null) {
-		    	String fscpath = dev.getFlashScript(info.getVersion(),info.getModel());
-		    	File fsc = new File(fscpath);
-		    	if (fsc.exists()) {
-	    			String result = WidgetTask.openYESNOBox(_parent, "A FSC script is found : "+fsc.getName()+". Do you want to add it ?");
-	    			if (Integer.parseInt(result)==SWT.YES) {
-	    				b.setFsc(fsc);
-	    			}
-		    	}
+                String fscpath = dev.getFlashScript(info.getVersion(),info.getModel());
+                File fsc = new File(fscpath);
+                if (fsc.exists()) {
+                    String result = WidgetTask.openYESNOBox(_parent, "A FSC script is found : "+fsc.getName()+". Do you want to add it ?");
+                    if (Integer.parseInt(result)==SWT.YES) {
+                        b.setFsc(fsc);
+                    }
+                }
 			}
 		}
 		b.createFTF();

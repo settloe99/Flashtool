@@ -4,13 +4,11 @@ import org.eclipse.swt.widgets.Shell;
 import org.flashtool.flashsystem.CommandFlasher.EmmcInfos;
 import org.flashtool.flashsystem.CommandFlasher.UfsInfos;
 import org.flashtool.parsers.sin.SinFile;
-import org.jdom2.input.SAXBuilder;
 import lombok.extern.slf4j.Slf4j;
 import org.jdom2.Document;
 import org.jdom2.JDOMException;
 import org.jdom2.Element;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.util.Enumeration;
 import java.util.Iterator;
@@ -25,19 +23,28 @@ public class XMLPartitionDelivery {
 	UfsInfos ufs_infos = null;
 	EmmcInfos emmc_infos=null;
 
-	public XMLPartitionDelivery(File xmlsource) throws IOException, JDOMException {
-		SAXBuilder builder = new SAXBuilder();
-		FileInputStream fin = new FileInputStream(xmlsource);
-		Document document = builder.build(fin);
-		document.getRootElement().getChild("PARTITION_IMAGES");
-		//String spaceid = document.getRootElement().getAttribute("SPACE_ID").getValue();
-		Iterator<Element> i=document.getRootElement().getChild("PARTITION_IMAGES").getChildren().iterator();
-		while (i.hasNext()) {
-			Element e = i.next();
-			partitions.addElement(e.getAttributeValue("PATH"));
-		}
-		fin.close();
-	}
+    public XMLPartitionDelivery(File xmlsource)
+            throws IOException, JDOMException {
+
+        Document document =
+            SecureFirmwareXml.read(xmlsource);
+
+        Element images =
+            SecureFirmwareXml.requireChild(
+                document.getRootElement(),
+                "PARTITION_IMAGES"
+            );
+
+        for (Element element : images.getChildren()) {
+
+            String path =
+                SecureFirmwareXml.validateDeliveryPath(
+                    element.getAttributeValue("PATH")
+                );
+
+            partitions.addElement(path);
+        }
+    }
 
 	public void setEmmcInfos(EmmcInfos infos) {
 		emmc_infos = infos;
@@ -54,13 +61,13 @@ public class XMLPartitionDelivery {
 
 		for (String name:partitions) {
 			if (SinFile.getShortName(name).equals(match))
-				matched.add(name);			
+				matched.add(name);
 		}
 
 		if (matched.size()>0) {
 			if (emmc_infos!=null) {
 				for (String f:matched) {
-					if (f.contains(String.valueOf(emmc_infos.getDiskSize()))) 
+					if (f.contains(String.valueOf(emmc_infos.getDiskSize())))
 						keep.add(f);
 				}
 			} else if (ufs_infos!=null) {
@@ -74,7 +81,7 @@ public class XMLPartitionDelivery {
 				if (match.contains("LUN4")) size=String.valueOf(ufs_infos.getLunSize(4));
 				if (match.contains("LUN5")) size=String.valueOf(ufs_infos.getLunSize(5));
 				if (match.contains("LUN6")) size=String.valueOf(ufs_infos.getLunSize(6));
-				
+
 				for (String f : matched) {
 					if (f.contains(size)) {
 						keep.add(f);
@@ -92,7 +99,7 @@ public class XMLPartitionDelivery {
 
 		if (matched.size()>0) {
 				String result=WidgetTask.getPartition(matched, shell);
-				if (result.length() > 0) 
+				if (result.length() > 0)
 					return (folder.length()>0?folder+"/":"")+result;
 				else
 					return null;

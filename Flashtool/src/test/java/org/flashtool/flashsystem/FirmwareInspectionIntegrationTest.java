@@ -172,7 +172,7 @@ public class FirmwareInspectionIntegrationTest {
         return image.toByteArray();
     }
 
-    private static byte[] createSystemSin()
+    static byte[] createSystemSin()
             throws Exception {
 
         byte[] partition = new byte[16];

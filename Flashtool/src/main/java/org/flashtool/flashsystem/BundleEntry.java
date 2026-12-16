@@ -37,7 +37,7 @@ public class BundleEntry {
 			return "";
 		}
 	}
-	
+
 	public BundleEntry(File f) {
 		fileentry = f;
 		if (f.getName().toUpperCase().endsWith("FSC"))
@@ -104,18 +104,26 @@ public class BundleEntry {
 		return new File(getAbsolutePath()).getParent();
 	}
 
-	public void saveTo(String folder) throws FileNotFoundException, IOException {
-			if (isJarEntry()) {
-				log.debug("Saving entry "+getName()+" to disk");
-				InputStream in = getInputStream();
-				String outname = folder+File.separator+getName();
-				if (outname.endsWith("tab") || outname.endsWith("sinb")) outname = outname.substring(0, outname.length()-1);
-				fileentry=new File(outname);
-				fileentry.getParentFile().mkdirs();
-				log.debug("Writing Entry to "+outname);
-				OS.writeToFile(in, fileentry);
-				in.close();
-			}
-	}
+	public void saveTo(
+            FirmwarePreparationWorkspace workspace)
+            throws IOException {
+
+        if (isJarEntry()) {
+
+            log.debug(
+                "Preparing archive entry " + getName()
+            );
+
+            fileentry = workspace.extract(
+                jarfile,
+                jarentry.getName()
+            ).toFile();
+
+            log.debug(
+                "Prepared entry at "
+                + fileentry.getAbsolutePath()
+            );
+        }
+    }
 
 }

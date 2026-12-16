@@ -30,6 +30,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import javax.crypto.NoSuchPaddingException;
 import org.apache.commons.io.FileUtils;
+import org.flashtool.flashsystem.SecureZipExtractor;
 import org.flashtool.logger.LogProgress;
 import org.flashtool.util.HexDump;
 
@@ -399,64 +400,39 @@ public class OS {
 	     return String.format("%1$-" + n + "s", s);
 	}
 
-	public static void ZipExplodeToFolder(String zippath) throws FileNotFoundException, IOException  {
-		byte buffer[] = new byte[10240];
-		File zipfile = new File(zippath);
-		File outfolder = new File(zipfile.getParentFile().getAbsolutePath()+File.separator+zipfile.getName().replace(".zip", "").replace(".ZIP", ""));
-		outfolder.mkdirs();
-		ZipInputStream zis = new ZipInputStream(new FileInputStream(zippath));
-		ZipEntry ze = zis.getNextEntry();
-		while (ze != null) {
-			FileOutputStream fout = new FileOutputStream(outfolder.getAbsolutePath()+File.separator+ze.getName());
-			int len;
-			while ((len=zis.read(buffer))>0) {
-				fout.write(buffer,0,len);
-			}
-			fout.close();
-			ze=zis.getNextEntry();
-		}
-		zis.closeEntry();
-		zis.close();
-	}
+    public static void ZipExplodeToFolder(String zippath)
+            throws FileNotFoundException, IOException {
 
-	public static void ZipExplodeToHere(String zippath) throws FileNotFoundException, IOException  {
-		byte buffer[] = new byte[10240];
-		File zipfile = new File(zippath);
-		File outfolder = new File(zipfile.getParentFile().getAbsolutePath());
-		outfolder.mkdirs();
-		ZipInputStream zis = new ZipInputStream(new FileInputStream(zippath));
-		ZipEntry ze = zis.getNextEntry();
-		while (ze != null) {
-			FileOutputStream fout = new FileOutputStream(outfolder.getAbsolutePath()+File.separator+ze.getName());
-			int len;
-			while ((len=zis.read(buffer))>0) {
-				fout.write(buffer,0,len);
-			}
-			fout.close();
-			ze=zis.getNextEntry();
-		}
-		zis.closeEntry();
-		zis.close();
-	}
+        java.nio.file.Path source =
+            java.nio.file.Path.of(zippath)
+                .toAbsolutePath()
+                .normalize();
 
-	public static void ZipExplodeTo(InputStream stream, File outfolder) throws FileNotFoundException, IOException  {
-		byte buffer[] = new byte[10240];
-		outfolder.mkdirs();
-		ZipInputStream zis = new ZipInputStream(stream);
-		ZipEntry ze = zis.getNextEntry();
-		while (ze != null) {
-			FileOutputStream fout = new FileOutputStream(outfolder.getAbsolutePath()+File.separator+ze.getName());
-			int len;
-			while ((len=zis.read(buffer))>0) {
-				fout.write(buffer,0,len);
-			}
-			fout.close();
-			ze=zis.getNextEntry();
-		}
-		zis.closeEntry();
-		zis.close();
-		stream.close();
-	}
+        String filename =
+            source.getFileName().toString();
+
+        if (filename.length() <= 4
+                || !filename.toLowerCase(
+                    java.util.Locale.ROOT
+                ).endsWith(".zip")) {
+
+            throw new IOException(
+                "Expected a ZIP archive filename."
+            );
+        }
+
+        String folder = filename.substring(
+            0, filename.length() - 4
+        );
+
+        java.nio.file.Path destination =
+            source.resolveSibling(folder);
+
+        SecureZipExtractor.extractNewDirectory(
+            source,
+            destination
+        );
+    }
 
 	public static void viewAllThreads() {
 
@@ -645,13 +621,6 @@ public class OS {
 	  public static String getFolderRegisteredDevices() {
 		  new File(OS.getFolderUserFlashtool()+File.separator+"registeredDevices").mkdirs();
 		  return OS.getFolderUserFlashtool()+File.separator+"registeredDevices";
-	  }
-
-	  public static void unpackArchive(URL url, File targetDir) throws IOException {
-	      if (!targetDir.exists()) {
-	          targetDir.mkdirs();
-	      }
-	      OS.ZipExplodeTo(new BufferedInputStream(url.openStream()),new File(OS.getFolderUserFlashtool()));
 	  }
 
 	  public static void copyInputStream(InputStream in, OutputStream out) throws IOException {

@@ -18,6 +18,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -37,6 +39,7 @@ import javax.xml.transform.TransformerException;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
+import javax.xml.XMLConstants;
 
 import org.w3c.dom.Attr;
 import org.w3c.dom.Document;
@@ -100,6 +103,98 @@ public class XmlCombiner {
 	private Filter filter = NULL_FILTER;
 	private final ChildContextsMapper childContextMapper = new KeyAttributesChildContextsMapper();
 
+    private static final int MAX_XML_BYTES =
+        4 * 1024 * 1024;
+
+    private static DocumentBuilder createSecureBuilder()
+            throws ParserConfigurationException {
+
+        DocumentBuilderFactory factory =
+            DocumentBuilderFactory.newDefaultInstance();
+
+        factory.setFeature(
+            XMLConstants.FEATURE_SECURE_PROCESSING,
+            true
+        );
+
+        factory.setFeature(
+            "http://apache.org/xml/features/disallow-doctype-decl",
+            true
+        );
+
+        factory.setFeature(
+            "http://xml.org/sax/features/external-general-entities",
+            false
+        );
+
+        factory.setFeature(
+            "http://xml.org/sax/features/external-parameter-entities",
+            false
+        );
+
+        factory.setFeature(
+            "http://apache.org/xml/features/nonvalidating/load-external-dtd",
+            false
+        );
+
+        factory.setAttribute(
+            XMLConstants.ACCESS_EXTERNAL_DTD,
+            ""
+        );
+
+        factory.setAttribute(
+            XMLConstants.ACCESS_EXTERNAL_SCHEMA,
+            ""
+        );
+
+        factory.setXIncludeAware(false);
+
+        factory.setExpandEntityReferences(false);
+
+        DocumentBuilder builder =
+            factory.newDocumentBuilder();
+
+        builder.setEntityResolver(
+            (publicId, systemId) -> {
+
+                throw new SAXException(
+                    "External XML resources are prohibited."
+                );
+            }
+        );
+
+        return builder;
+    }
+
+    private static Document parseSecurely(InputStream input)
+            throws SAXException, IOException {
+
+        byte[] xml = input.readNBytes(
+            MAX_XML_BYTES + 1
+        );
+
+        if (xml.length > MAX_XML_BYTES) {
+
+            throw new IOException(
+                "XML document exceeds size limit."
+            );
+        }
+
+        try {
+
+            return createSecureBuilder().parse(
+                new ByteArrayInputStream(xml)
+            );
+
+        } catch (ParserConfigurationException ex) {
+
+            throw new IOException(
+                "Unable to initialise secure XML parser.",
+                ex
+            );
+        }
+    }
+
 	public static void main(String[] args) throws ParserConfigurationException, SAXException, IOException,
 			TransformerException {
 		List<Path> files = new ArrayList<>();
@@ -138,37 +233,49 @@ public class XmlCombiner {
 	 * Creates XML combiner using default {@link DocumentBuilder}.
 	 * @throws ParserConfigurationException when {@link DocumentBuilder} creation fails
 	 */
-	public XmlCombiner() throws ParserConfigurationException {
-		this(DocumentBuilderFactory.newInstance().newDocumentBuilder());
-	}
+    public XmlCombiner()
+            throws ParserConfigurationException {
 
-	public XmlCombiner(DocumentBuilder documentBuilder) {
-		this(documentBuilder, Lists.<String>newArrayList());
-	}
+        this(createSecureBuilder());
+    }
 
-	/**
-	 * Creates XML combiner using given attribute as an id.
-	 */
-	public XmlCombiner(String idAttributeName) throws ParserConfigurationException {
-		this(Lists.newArrayList(idAttributeName));
-	}
+    public XmlCombiner(DocumentBuilder documentBuilder) {
 
-	public XmlCombiner(List<String> keyAttributeNames) throws ParserConfigurationException {
-		this(DocumentBuilderFactory.newInstance().newDocumentBuilder(), keyAttributeNames);
-	}
+        this(documentBuilder, Lists.<String>newArrayList());
+    }
 
-	/**
-	 * Creates XML combiner using given document builder and an id attribute name.
-	 */
-	public XmlCombiner(DocumentBuilder documentBuilder, String keyAttributeNames) {
-		this(documentBuilder, Lists.newArrayList(keyAttributeNames));
-	}
+    public XmlCombiner(String idAttributeName)
+            throws ParserConfigurationException {
 
-	public XmlCombiner(DocumentBuilder documentBuilder, List<String> keyAttributeNames) {
-		this.documentBuilder = documentBuilder;
-		document = documentBuilder.newDocument();
-		this.defaultAttributeNames = keyAttributeNames;
-	}
+        this(Lists.newArrayList(idAttributeName));
+    }
+
+    public XmlCombiner(List<String> keyAttributeNames)
+            throws ParserConfigurationException {
+
+        this(createSecureBuilder(), keyAttributeNames);
+    }
+
+    public XmlCombiner(
+            DocumentBuilder documentBuilder,
+            String keyAttributeNames) {
+
+        this(
+            documentBuilder,
+            Lists.newArrayList(keyAttributeNames)
+        );
+    }
+
+    public XmlCombiner(
+            DocumentBuilder documentBuilder,
+            List<String> keyAttributeNames) {
+
+        this.documentBuilder = documentBuilder;
+
+        document = documentBuilder.newDocument();
+
+        this.defaultAttributeNames = keyAttributeNames;
+    }
 
 	/**
 	 * Sets the filter.
@@ -185,17 +292,25 @@ public class XmlCombiner {
 	 * Combine given file.
 	 * @param file file to combine
 	 */
-	public void combine(Path file) throws SAXException, IOException {
-		combine(documentBuilder.parse(file.toFile()));
-	}
+	public void combine(Path file)
+            throws SAXException, IOException {
+
+        try (InputStream input =
+                Files.newInputStream(file)) {
+
+            combine(parseSecurely(input));
+        }
+    }
 
 	/**
 	 * Combine given input stream.
 	 * @param stream input stream to combine
 	 */
-	public void combine(InputStream stream) throws SAXException, IOException {
-		combine(documentBuilder.parse(stream));
-	}
+	public void combine(InputStream stream)
+            throws SAXException, IOException {
+
+        combine(parseSecurely(stream));
+    }
 
 	/**
 	 * Combine given document.
@@ -233,7 +348,26 @@ public class XmlCombiner {
 	public void buildDocument(OutputStream out) throws TransformerException {
 		Document result = buildDocument();
 
-		Transformer transformer = TransformerFactory.newInstance().newTransformer();
+		TransformerFactory factory =
+            TransformerFactory.newDefaultInstance();
+
+        factory.setFeature(
+            XMLConstants.FEATURE_SECURE_PROCESSING,
+            true
+        );
+
+        factory.setAttribute(
+            XMLConstants.ACCESS_EXTERNAL_DTD,
+            ""
+        );
+
+        factory.setAttribute(
+            XMLConstants.ACCESS_EXTERNAL_STYLESHEET,
+            ""
+        );
+
+        Transformer transformer =
+            factory.newTransformer();
 		Result output = new StreamResult(out);
 		Source input = new DOMSource(result);
 
@@ -243,9 +377,26 @@ public class XmlCombiner {
 	/**
 	 * Stores the result of the merging process.
 	 */
-	public void buildDocument(Path path) throws TransformerException, FileNotFoundException {
-		buildDocument(new FileOutputStream(path.toFile()));
-	}
+	public void buildDocument(Path path)
+            throws TransformerException, FileNotFoundException {
+
+        try (OutputStream output =
+                new FileOutputStream(path.toFile())) {
+
+            buildDocument(output);
+
+        } catch (FileNotFoundException ex) {
+
+            throw ex;
+
+        } catch (IOException ex) {
+
+            throw new TransformerException(
+                "Unable to write combined XML document.",
+                ex
+            );
+        }
+    }
 
 	private Context combine(Context recessive, Context dominant) {
 		CombineSelf dominantCombineSelf = getCombineSelf(dominant.getElement());

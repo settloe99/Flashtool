@@ -35,9 +35,11 @@ public class TAFileParser {
 
     public TAFileParser(File taf)  throws TAFileParseException, IOException {
     	tafile=taf;
-    	FileInputStream inputStream = new FileInputStream(taf);
-    	this.parse(inputStream);
-        inputStream.close();
+        try (InputStream inputStream =
+                new FileInputStream(taf)) {
+
+            this.parse(inputStream);
+        }
     }
 
     public String getName() {
@@ -45,8 +47,10 @@ public class TAFileParser {
     }
     
     public TAFileParser(InputStream inputStream) throws TAFileParseException, IOException {
-        this.parse(inputStream);
-        inputStream.close();
+        try (InputStream owned = inputStream) {
+
+            this.parse(owned);
+        }
     }
 
 
@@ -56,7 +60,17 @@ public class TAFileParser {
         this.aFoundPartition = false;
         this.aContinuationData = false;
         this.parsePartition();
-        while (getNextUnit()>0) {
+        long unitId;
+
+        while ((unitId = getNextUnit()) != -1) {
+
+            if (unitId == 0) {
+
+                throw new TAFileParseException(
+                    "Unexpected zero TA unit identifier."
+                );
+            }
+
         	getUnitData();
         	TAUnit unit = new TAUnit((int)this.aUnit,this.aUnitDataArray);
         	units.addElement(unit);
