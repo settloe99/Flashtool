@@ -235,9 +235,45 @@ public class FirmwareInspectionIntegrationTest {
 
             try {
 
-                return FirmwareInspectionService.inspect(
-                    archive
+                var result =
+                    FirmwareInspectionService.inspect(archive);
+
+                String expectedFingerprint =
+                    java.util.HexFormat.of().formatHex(
+                        MessageDigest.getInstance("SHA-256")
+                            .digest(original)
+                    );
+
+                assertEquals(
+                    result.archiveSha256(),
+                    expectedFingerprint
                 );
+
+                assertTrue(result.matchesArchive(archive));
+
+                Path changedArchive =
+                    Files.createTempFile(
+                        "flashtool-changed-", ".ftf"
+                    );
+
+                try {
+
+                    byte[] changed = original.clone();
+
+                    changed[changed.length - 1] ^= 1;
+
+                    Files.write(changedArchive, changed);
+
+                    assertFalse(
+                        result.matchesArchive(changedArchive)
+                    );
+
+                } finally {
+
+                    Files.deleteIfExists(changedArchive);
+                }
+
+                return result;
 
             } finally {
 

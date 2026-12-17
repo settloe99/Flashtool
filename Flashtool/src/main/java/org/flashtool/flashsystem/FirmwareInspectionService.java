@@ -5,6 +5,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.function.Predicate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.jar.JarEntry;
@@ -41,10 +45,68 @@ public final class FirmwareInspectionService {
     public record InspectionResult(
         String manifestDevice,
         FirmwareBuildProperties buildProperties,
-        List<SinComponentResult> sinComponents
+        List<SinComponentResult> sinComponents,
+        String archiveSha256
     ) {
         public InspectionResult {
             sinComponents = List.copyOf(sinComponents);
+        }
+
+        public String resolveLegacyVariant(
+                Predicate<String> registered) {
+
+            return FirmwareIdentity
+                .fromManifestDevice(manifestDevice)
+                .resolveInspectedLegacyVariant(
+                    buildProperties.getModel(),
+                    registered
+                );
+        }
+
+        public boolean matchesArchive(Path archive)
+                throws IOException {
+
+            return archiveSha256.equals(
+                fingerprintArchive(
+                    archive, OutputStream.nullOutputStream()
+                )
+            );
+        }
+
+        public void copyVerifiedArchive(
+                Path archive,
+                Path destination) throws IOException {
+
+            boolean created = false;
+
+            try (OutputStream output = Files.newOutputStream(
+                    destination,
+                    java.nio.file.StandardOpenOption.CREATE_NEW,
+                    java.nio.file.StandardOpenOption.WRITE)) {
+
+                created = true;
+
+                String fingerprint =
+                    fingerprintArchive(archive, output);
+
+                if (!archiveSha256.equals(fingerprint)) {
+                    throw new IOException(
+                        "Firmware archive changed after inspection."
+                    );
+                }
+
+            } catch (IOException | RuntimeException ex) {
+
+                if (created) {
+                    try {
+                        Files.deleteIfExists(destination);
+                    } catch (IOException cleanup) {
+                        ex.addSuppressed(cleanup);
+                    }
+                }
+
+                throw ex;
+            }
         }
 
         public long totalBlocksVerified() {
@@ -81,6 +143,28 @@ public final class FirmwareInspectionService {
                 "Firmware archive exceeds inspection size limit."
             );
         }
+
+        try (Workspace staging = new Workspace()) {
+
+            Path snapshot =
+                staging.directory.resolve("inspection.ftf");
+
+            String fingerprint;
+
+            try (OutputStream output =
+                    Files.newOutputStream(snapshot)) {
+
+                fingerprint =
+                    fingerprintArchive(archive, output);
+            }
+
+            return inspectSnapshot(snapshot, fingerprint);
+        }
+    }
+
+    private static InspectionResult inspectSnapshot(
+            Path archive,
+            String fingerprint) throws IOException {
 
         try (JarFile jar = new JarFile(archive.toFile())) {
 
@@ -202,10 +286,68 @@ public final class FirmwareInspectionService {
                 return new InspectionResult(
                     manifestDevice,
                     properties,
-                    inspectSinComponents(jar)
+                    inspectSinComponents(jar),
+                    fingerprint
                 );
             }
         }
+    }
+
+    private static String fingerprintArchive(
+            Path archive,
+            OutputStream output) throws IOException {
+
+        if (!Files.isRegularFile(archive)) {
+            throw new IOException(
+                "Firmware archive not found."
+            );
+        }
+
+        if (Files.size(archive) > MAX_ARCHIVE_SIZE) {
+            throw new IOException(
+                "Firmware archive exceeds inspection size limit."
+            );
+        }
+
+        MessageDigest digest;
+
+        try {
+
+            digest = MessageDigest.getInstance("SHA-256");
+
+        } catch (NoSuchAlgorithmException ex) {
+
+            throw new IOException(
+                "SHA-256 is unavailable.", ex
+            );
+        }
+
+        byte[] buffer = new byte[64 * 1024];
+
+        long total = 0;
+
+        try (InputStream input =
+                Files.newInputStream(archive)) {
+
+            int count;
+
+            while ((count = input.read(buffer)) != -1) {
+
+                total += count;
+
+                if (total > MAX_ARCHIVE_SIZE) {
+                    throw new IOException(
+                        "Firmware archive exceeds inspection size limit."
+                    );
+                }
+
+                digest.update(buffer, 0, count);
+
+                output.write(buffer, 0, count);
+            }
+        }
+
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     private static List<SinComponentResult> inspectSinComponents(

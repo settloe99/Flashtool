@@ -175,6 +175,68 @@ public class FirmwareCompatibilityTest {
     }
 
     @Test
+    public void acceptsAuthorisedExactLegacyRecovery()
+            throws Exception {
+
+        FirmwareCompatibility.requireLegacyRecoveryMatch(
+            true,
+            true,
+            "MT11i",
+            "Ne0V",
+            "MT11i",
+            REGISTERED::contains
+        );
+    }
+
+    @Test
+    public void rejectsUnauthorisedLegacyRecovery() {
+
+        expectThrows(
+            java.io.IOException.class,
+            () -> FirmwareCompatibility.requireLegacyRecoveryMatch(
+                false,
+                true,
+                "MT11i",
+                "Ne0V",
+                "MT11i",
+                REGISTERED::contains
+            )
+        );
+    }
+
+    @Test
+    public void rejectsWrongLegacyHardwareVariant() {
+
+        expectThrows(
+            java.io.IOException.class,
+            () -> FirmwareCompatibility.requireLegacyRecoveryMatch(
+                true,
+                true,
+                "MT11a",
+                "Ne0V",
+                "MT11i",
+                REGISTERED::contains
+            )
+        );
+    }
+
+    @Test
+    public void rejectsLegacyRecoveryWithoutLiveConnection() {
+
+        expectThrows(
+            java.io.IOException.class,
+            () -> FirmwareCompatibility.requireLegacyRecoveryMatch(
+                true,
+                false,
+                "MT11i",
+                "Ne0V",
+                "MT11i",
+                REGISTERED::contains
+            )
+        );
+    }
+
+    @Test
     public void acceptsIdentifiedMatchingConnection()
             throws Exception {
 

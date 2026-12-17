@@ -19,7 +19,12 @@ public class TreeDeviceCustomizationRelease {
 		firm=new Firmware(f.getAbsolutePath(), jf.getManifest().getMainAttributes().getValue("device"), jf.getManifest().getMainAttributes().getValue("version"), jf.getManifest().getMainAttributes().getValue("branding"));
 	}
 
-	public String getRelease() {
+	TreeDeviceCustomizationRelease(Firmware firmware) {
+        release = firmware.getVersion();
+        firm = firmware;
+    }
+
+    public String getRelease() {
 		return release;
 	}
 

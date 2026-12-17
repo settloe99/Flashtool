@@ -25,6 +25,9 @@ public class Firmware {
 	  private Firmwares firmwares;
 	  private Bundle bundle;
 
+      private org.flashtool.flashsystem.FirmwareInspectionService
+          .InspectionResult legacyInspection;
+
 	  private List content;
 
 	  public Firmware() {
@@ -32,6 +35,18 @@ public class Firmware {
 	  }
 	  
 	  public Firmware(String pfilename, String pdevice, String pversion, String pbranding) throws Exception {
+        this(pfilename, pdevice, pversion, pbranding, null);
+      }
+
+      Firmware(
+            String pfilename,
+            String pdevice,
+            String pversion,
+            String pbranding,
+            org.flashtool.flashsystem.FirmwareInspectionService
+                .InspectionResult inspection) throws Exception {
+
+        legacyInspection = inspection;
 	    fileName = pfilename;
 	    device = pdevice;
 	    device_name = Devices.getVariantName(pdevice);
@@ -68,7 +83,16 @@ public class Firmware {
 		    return branding;
 	  }
 
-	  public Bundle getBundle() {
+	  public boolean isLegacyPreview() {
+        return legacyInspection != null;
+      }
+
+      public org.flashtool.flashsystem.FirmwareInspectionService
+              .InspectionResult getLegacyInspection() {
+        return legacyInspection;
+      }
+
+      public Bundle getBundle() {
 		  return bundle;
 	  }
 	  

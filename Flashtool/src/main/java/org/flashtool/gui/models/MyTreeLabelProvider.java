@@ -20,7 +20,13 @@ public class MyTreeLabelProvider extends LabelProvider {
 	       return ((TreeDeviceCustomization) element).getCustomization();
 	     }
 	     if (element instanceof TreeDeviceCustomizationRelease) {
-		       return ((TreeDeviceCustomizationRelease) element).getRelease();
+		       TreeDeviceCustomizationRelease release =
+                (TreeDeviceCustomizationRelease) element;
+
+            return release.getRelease()
+                + (release.getFirmware().isLegacyPreview()
+                    ? " [inspection only]"
+                    : "");
 		     }
 	     return null;
 	   }

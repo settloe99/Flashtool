@@ -32,7 +32,18 @@ public class TreeDeviceCustomization {
 		return customization;
 	}
 
-	public boolean contains(String release) {
+	TreeDeviceCustomization(String cust, Firmware firmware) {
+        customization = cust;
+        addRelease(firmware);
+    }
+
+    void addRelease(Firmware firmware) {
+        devicevariantcustreleases.add(
+            new TreeDeviceCustomizationRelease(firmware)
+        );
+    }
+
+    public boolean contains(String release) {
 		  Iterator<TreeDeviceCustomizationRelease> irel = devicevariantcustreleases.iterator();
 		  while (irel.hasNext()) {
 			  TreeDeviceCustomizationRelease rel = irel.next();

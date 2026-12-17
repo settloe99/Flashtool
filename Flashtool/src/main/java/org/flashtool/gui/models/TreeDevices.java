@@ -90,6 +90,118 @@ public class TreeDevices {
 			}
 	  }
 
+      public Firmware addInspectedLegacyFirmware(
+            File file,
+            org.flashtool.flashsystem.FirmwareInspectionService
+                .InspectionResult inspection) throws Exception {
+
+        File archive = file.getAbsoluteFile();
+
+        int index = legacyFirmwareFiles.indexOf(archive);
+
+        if (index < 0) {
+            throw new java.io.IOException(
+                "Archive is not in the unresolved firmware list."
+            );
+        }
+
+        String variant = inspection.resolveLegacyVariant(
+            model -> Devices.getDeviceFromVariant(model) != null
+        );
+
+        if (variant == null) {
+            throw new java.io.IOException(
+                "Legacy firmware variant remains unresolved."
+            );
+        }
+
+        if (!inspection.matchesArchive(archive.toPath())) {
+            throw new java.io.IOException(
+                "Firmware archive changed after inspection."
+            );
+        }
+
+        DeviceEntry device =
+            Devices.getDeviceFromVariant(variant);
+
+        try (JarFile jar = new JarFile(archive)) {
+
+            FirmwareIdentity identity =
+                FirmwareIdentity.read(jar);
+
+            if (!java.util.Objects.equals(
+                    identity.getManifestDevice(),
+                    inspection.manifestDevice())) {
+
+                throw new java.io.IOException(
+                    "Firmware manifest changed after inspection."
+                );
+            }
+
+            var attributes =
+                jar.getManifest().getMainAttributes();
+
+            String version = attributes.getValue("version");
+            String branding = attributes.getValue("branding");
+
+            if (version == null || version.isBlank()
+                    || branding == null || branding.isBlank()) {
+
+                throw new java.io.IOException(
+                    "Firmware manifest metadata is incomplete."
+                );
+            }
+
+            Firmware firmware = new Firmware(
+                archive.getAbsolutePath(),
+                variant,
+                version,
+                branding,
+                inspection
+            );
+
+            try {
+
+                if (!inspection.matchesArchive(archive.toPath())
+                        || !java.util.Objects.equals(
+                            firmware.getBundle().getDevice(),
+                            inspection.manifestDevice())) {
+
+                    throw new java.io.IOException(
+                        "Firmware archive changed during preparation."
+                    );
+                }
+
+                TreeDevice existing = get(device.getId());
+
+                if (existing == null) {
+
+                    devices.add(
+                        new TreeDevice(
+                            device.getId(),
+                            device.getName(),
+                            firmware
+                        )
+                    );
+
+                } else {
+
+                    existing.addVariant(firmware);
+                }
+
+            } catch (Exception ex) {
+
+                firmware.getBundle().close();
+                throw ex;
+            }
+
+            legacyFirmwareFiles.remove(index);
+            legacyFirmwareWarnings.remove(index);
+
+            return firmware;
+        }
+      }
+
       public List<String> getLegacyFirmwareWarnings() {
             return Collections.unmodifiableList(
                 legacyFirmwareWarnings

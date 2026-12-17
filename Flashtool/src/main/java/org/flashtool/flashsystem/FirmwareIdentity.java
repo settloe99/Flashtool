@@ -46,8 +46,28 @@ public final class FirmwareIdentity {
         return List.of();
     }
 
-    public String getRegisteredVariant(
-            Predicate<String> registered) {
+        public String resolveInspectedLegacyVariant(
+                String embeddedModel,
+                Predicate<String> registered) {
+
+            if (embeddedModel == null
+                    || embeddedModel.isBlank()) {
+                return null;
+            }
+
+            if (!getLegacyCandidates().contains(embeddedModel)) {
+                return null;
+            }
+
+            if (!registered.test(embeddedModel)) {
+                return null;
+            }
+
+            return embeddedModel;
+        }
+
+        public String getRegisteredVariant(
+                Predicate<String> registered) {
 
         if (manifestDevice == null
                 || manifestDevice.isBlank()) {

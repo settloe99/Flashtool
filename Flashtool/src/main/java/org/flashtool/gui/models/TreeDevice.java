@@ -44,7 +44,31 @@ public class TreeDevice {
 		}
 	}
 
-	public boolean contains(String variantname) {
+	TreeDevice(String id, String name, Firmware firmware) {
+        deviceid = id;
+        devicename = name;
+        addVariant(firmware);
+    }
+
+    void addVariant(Firmware firmware) {
+
+        String model = firmware.getDevice();
+
+        TreeDeviceVariant existing = get(model);
+
+        if (existing == null) {
+
+            devicevariants.add(
+                new TreeDeviceVariant(model, firmware)
+            );
+
+        } else {
+
+            existing.addCustomization(firmware);
+        }
+    }
+
+    public boolean contains(String variantname) {
 		  Iterator<TreeDeviceVariant> ivariant = devicevariants.iterator();
 		  while (ivariant.hasNext()) {
 			  TreeDeviceVariant variant = ivariant.next();

@@ -5,6 +5,10 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.core.runtime.jobs.JobChangeAdapter;
+import org.eclipse.core.runtime.jobs.IJobChangeEvent;
+import java.util.concurrent.atomic.AtomicReference;
+import org.flashtool.flashsystem.LegacyFirmwareRecoveryWorkspace;
 import org.eclipse.swt.widgets.Shell;
 import org.flashtool.flashsystem.Bundle;
 import org.flashtool.flashsystem.Flasher;
@@ -19,12 +23,54 @@ public class FlashJob extends Job {
 
 	Flasher flash = null;
 	Bundle _bundle;
+
+    private final AtomicReference<LegacyFirmwareRecoveryWorkspace>
+        pendingRecovery = new AtomicReference<>();
 	boolean canceled = false;
 	Shell _shell;
 
-	public FlashJob(String name) {
-		super(name);
-	}
+    public FlashJob(String name) {
+
+        super(name);
+
+        addJobChangeListener(new JobChangeAdapter() {
+
+            @Override
+            public void done(IJobChangeEvent event) {
+
+                LegacyFirmwareRecoveryWorkspace unused =
+                    pendingRecovery.getAndSet(null);
+
+                if (unused != null) {
+
+                    try {
+
+                        unused.close();
+
+                    } catch (Exception ex) {
+
+                        log.error(
+                            "Unable to clean unused recovery workspace",
+                            ex
+                        );
+                    }
+                }
+            }
+        });
+    }
+
+    public void setLegacyRecovery(
+            LegacyFirmwareRecoveryWorkspace recovery) {
+
+        if (!pendingRecovery.compareAndSet(
+                null,
+                java.util.Objects.requireNonNull(recovery))) {
+
+            throw new IllegalStateException(
+                "Recovery workspace already assigned."
+            );
+        }
+    }
 
 	public void setBundle(Bundle b) {
 		_bundle = b;
@@ -41,6 +87,9 @@ public class FlashJob extends Job {
     @Override
     protected IStatus run(IProgressMonitor monitor) {
 
+        LegacyFirmwareRecoveryWorkspace legacyRecovery =
+            pendingRecovery.getAndSet(null);
+
         boolean bundleOpened = false;
 
         IStatus outcome = Status.CANCEL_STATUS;
@@ -49,9 +98,22 @@ public class FlashJob extends Job {
 
         try {
 
-            if (_bundle.open()) {
+            if (monitor.isCanceled()) {
+                return Status.CANCEL_STATUS;
+            }
 
-                bundleOpened = true;
+            if (legacyRecovery != null || _bundle.open()) {
+
+                bundleOpened = legacyRecovery == null;
+
+                if (legacyRecovery != null) {
+
+                    legacyRecovery.verify();
+
+                    log.info(
+                        "Authorised recovery workspace verified."
+                    );
+                }
 
                 log.info(
                     "Please connect your device into flashmode."
@@ -60,17 +122,27 @@ public class FlashJob extends Job {
                 String result = (String)
                     WidgetTask.openWaitDeviceForFlashmode(_shell);
 
-                if ("OK".equals(result)) {
+                if ("OK".equals(result)
+                        && !monitor.isCanceled()) {
 
-                    flash = FlasherFactory.getFlasher(
-                        _bundle, _shell
-                    );
+                    flash = legacyRecovery != null
+                        ? legacyRecovery.createFlasher(_shell)
+                        : FlasherFactory.getFlasher(
+                            _bundle, _shell
+                        );
 
                     if (flash.open()) {
 
-                        flash.flash();
+                        if (!monitor.isCanceled()) {
 
-                        outcome = Status.OK_STATUS;
+                            flash.flash();
+
+                            outcome = Status.OK_STATUS;
+
+                        } else {
+
+                            log.info("Flash canceled before writing.");
+                        }
 
                     } else {
 
@@ -119,7 +191,14 @@ public class FlashJob extends Job {
 
                 try {
 
-                    if (bundleOpened) {
+                    if (legacyRecovery != null) {
+
+                        legacyRecovery.close();
+
+                        log.info("Recovery workspace cleaned.");
+
+                    } else if (bundleOpened) {
+
                         _bundle.close();
                     }
 

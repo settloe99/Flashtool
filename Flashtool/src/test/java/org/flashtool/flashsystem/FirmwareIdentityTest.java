@@ -99,6 +99,76 @@ public class FirmwareIdentityTest {
     }
 
     @Test
+    public void resolvesInspectedLegacyVariants()
+            throws Exception {
+
+        FirmwareIdentity identity =
+            readSyntheticFtf("Ne0V");
+
+        assertEquals(
+            identity.resolveInspectedLegacyVariant(
+                "MT11i", REGISTERED::contains
+            ),
+            "MT11i"
+        );
+
+        assertEquals(
+            identity.resolveInspectedLegacyVariant(
+                "MT11a", REGISTERED::contains
+            ),
+            "MT11a"
+        );
+
+        assertEquals(identity.getManifestDevice(), "Ne0V");
+
+        assertNull(
+            identity.getRegisteredVariant(REGISTERED::contains)
+        );
+    }
+
+    @Test
+    public void rejectsUnsafeLegacyResolution()
+            throws Exception {
+
+        FirmwareIdentity identity =
+            readSyntheticFtf("Ne0V");
+
+        for (String embeddedModel : new String[] {
+                null, "", " ", "UNKNOWN", "LT15i", "Ne0V", "mt11i"
+        }) {
+            assertNull(
+                identity.resolveInspectedLegacyVariant(
+                    embeddedModel, REGISTERED::contains
+                )
+            );
+        }
+
+        assertNull(
+            identity.resolveInspectedLegacyVariant(
+                "MT11i", variant -> false
+            )
+        );
+    }
+
+    @Test
+    public void rejectsResolutionOfNonLegacyManifest()
+            throws Exception {
+
+        for (String manifestModel : new String[] {
+                null, "UNKNOWN", "MT11i", "LT15i"
+        }) {
+            FirmwareIdentity identity =
+                readSyntheticFtf(manifestModel);
+
+            assertNull(
+                identity.resolveInspectedLegacyVariant(
+                    "MT11i", REGISTERED::contains
+                )
+            );
+        }
+    }
+
+    @Test
     public void rejectsUnknownFirmwareIdentifier()
             throws Exception {
 

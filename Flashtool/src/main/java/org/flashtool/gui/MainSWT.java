@@ -32,6 +32,7 @@ import org.eclipse.swt.widgets.MenuItem;
 import org.flashtool.windowbuilder.swt.SWTResourceManager;
 import lombok.extern.slf4j.Slf4j;
 import org.flashtool.flashsystem.Bundle;
+import org.flashtool.flashsystem.LegacyFirmwareRecoveryWorkspace;
 import org.flashtool.flashsystem.Flasher;
 import org.flashtool.flashsystem.FlasherFactory;
 import org.flashtool.flashsystem.S1Command;
@@ -1726,7 +1727,32 @@ private void runStartupStage(
 				WidgetTask.openOKBox(shlSonyericsson, "Warning, you are in Pro mode\n\nIn this mode, SIMLOCK is selectable if part of the bundle.\nThis can break your device.\nIf you are unsure, switch back to simple more before pressing flash button.");
 			}
 			FTFSelector ftfsel = new FTFSelector(shlSonyericsson,SWT.PRIMARY_MODAL | SWT.SHEET);
-			final Bundle bundle = (Bundle)ftfsel.open(pftfpath, pftfname);
+            Object selected = ftfsel.open(pftfpath, pftfname);
+
+            if (selected instanceof
+                    LegacyFirmwareRecoveryWorkspace recovery) {
+
+                try {
+
+                    FlashJob fjob = new FlashJob("Legacy recovery");
+
+                    fjob.setLegacyRecovery(recovery);
+                    fjob.setShell(shlSonyericsson);
+                    fjob.schedule();
+
+                } catch (Exception ex) {
+
+                    log.error(
+                        "Unable to start legacy firmware recovery", ex
+                    );
+
+                    recovery.close();
+                }
+
+                return;
+            }
+
+            final Bundle bundle = (Bundle) selected;
 			if (bundle !=null) {
 				log.info("Selected "+bundle);
 				FlashJob fjob = new FlashJob("Flash");

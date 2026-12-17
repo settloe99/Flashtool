@@ -170,6 +170,44 @@ public final class FirmwareCompatibility {
         }
     }
 
+    public static void requireLegacyRecoveryMatch(
+            boolean authorised,
+            boolean identifiedConnection,
+            String connectedModel,
+            String manifestModel,
+            String resolvedModel,
+            Predicate<String> registeredVariant)
+            throws java.io.IOException {
+
+        if (!authorised) {
+            throw new java.io.IOException(
+                "Legacy firmware recovery is not authorised."
+            );
+        }
+
+        if (!identifiedConnection) {
+            throw new java.io.IOException(
+                "No successfully identified live connection."
+            );
+        }
+
+        Assessment assessment = assess(
+            FirmwareIdentity.fromManifestDevice(manifestModel),
+            connectedModel,
+            resolvedModel,
+            registeredVariant
+        );
+
+        if (assessment.status()
+                != Status.LEGACY_METADATA_CONSISTENT) {
+
+            throw new java.io.IOException(
+                "Legacy recovery compatibility check failed: "
+                + assessment.message()
+            );
+        }
+    }
+
     private static boolean missing(String value) {
 
         return value == null || value.isBlank();

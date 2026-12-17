@@ -79,6 +79,33 @@ public class FlasherConnectionSafetyTest {
     }
 
     @Test
+    public void legacyEnginePropagatesFailure()
+            throws Exception {
+
+        Bundle bundle = new Bundle();
+
+        IOException expected =
+            new IOException("Injected flash failure");
+
+        S1Flasher flasher = new S1Flasher(bundle, null) {
+
+            @Override
+            public void setFlashState(boolean ongoing)
+                    throws IOException {
+
+                throw expected;
+            }
+        };
+
+        IOException actual = expectThrows(
+            IOException.class,
+            flasher::oldFlashEngine
+        );
+
+        assertSame(actual, expected);
+    }
+
+    @Test
     public void s1AllowsRepeatedAbortWithoutConnection() {
 
         Bundle bundle = new Bundle();

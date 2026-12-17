@@ -38,7 +38,30 @@ public class TreeDeviceVariant {
 		}
 	}
 
-	public boolean contains(String customization) {
+	TreeDeviceVariant(String variantname, Firmware firmware) {
+        devicevariant = variantname;
+        addCustomization(firmware);
+    }
+
+    void addCustomization(Firmware firmware) {
+
+        String branding = firmware.getBranding();
+
+        TreeDeviceCustomization existing = get(branding);
+
+        if (existing == null) {
+
+            devicevariantcust.add(
+                new TreeDeviceCustomization(branding, firmware)
+            );
+
+        } else {
+
+            existing.addRelease(firmware);
+        }
+    }
+
+    public boolean contains(String customization) {
 		  Iterator<TreeDeviceCustomization> icust = devicevariantcust.iterator();
 		  while (icust.hasNext()) {
 			  TreeDeviceCustomization cust = icust.next();

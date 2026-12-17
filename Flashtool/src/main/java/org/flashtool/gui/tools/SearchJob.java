@@ -17,25 +17,34 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class SearchJob extends Job {
 
-	boolean canceled = false;
+	private volatile boolean canceled = false;
 	boolean obsolete = false;
-	
+
 
 	public SearchJob(String name) {
 		super(name);
 	}
-	
-	public void stopSearch() {
-		canceled=true;
-	}
 
+	public void stopSearch() {
+
+        canceled = true;
+        cancel();
+    }
+
+    @Override
     protected IStatus run(IProgressMonitor monitor) {
-		    while (!canceled) {
-				if (flashmode()) {
-					return Status.OK_STATUS;
-				}
-		    }
-		    return Status.CANCEL_STATUS;
+
+        while (!canceled && !monitor.isCanceled()) {
+
+            if (flashmode()) {
+
+                return (canceled || monitor.isCanceled())
+                    ? Status.CANCEL_STATUS
+                    : Status.OK_STATUS;
+            }
+        }
+
+        return Status.CANCEL_STATUS;
     }
 
     public boolean flashmode() {

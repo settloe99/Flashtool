@@ -44,6 +44,7 @@ import java.util.Vector;
 public class S1Flasher implements Flasher {
 
     private Bundle _bundle;
+    private LegacyFirmwareRecoveryWorkspace legacyRecovery;
     private S1Command cmd;
     private LoaderInfo phoneprops = null;
     private String firstRead = "";
@@ -65,10 +66,19 @@ public class S1Flasher implements Flasher {
     	_curshell = shell;
     }
 
+    S1Flasher(
+            LegacyFirmwareRecoveryWorkspace recovery,
+            Shell shell) {
+
+        this(recovery.bundleForS1(), shell);
+
+        legacyRecovery = recovery;
+    }
+
     public String getCurrentDevice() {
-    	if (!_bundle.simulate())
-    		return currentdevice;
-    	return _bundle.getDevice();
+        if (!_bundle.simulate())
+            return currentdevice;
+        return _bundle.getDevice();
     }
 
     public void enableFinalVerification() throws X10FlashException,IOException {
@@ -334,6 +344,14 @@ public class S1Flasher implements Flasher {
     }
 
     public void sendLoader() throws FileNotFoundException, IOException, X10FlashException, SinFileException {
+
+        if (legacyRecovery != null
+                && (modded_loader || !_bundle.hasLoader())) {
+
+            throw new IOException(
+                "Legacy recovery requires its verified stock loader."
+            );
+        }
 	    if (!_bundle.hasLoader() || modded_loader) {
 	    	if (modded_loader)
 	    		log.info("Searching for a modded loader");
@@ -625,7 +643,7 @@ public class S1Flasher implements Flasher {
     	return dev.getFlashScript(_bundle.getVersion(), getCurrentDevice());
     }
 
-    public void runScript() {
+    public void runScript() throws IOException {
     	try {
     		TextFile tf = new TextFile(getFlashScript(),"ISO8859-1");
     		log.info("Found a template session. Using it : "+tf.getFileName());
@@ -690,7 +708,12 @@ public class S1Flasher implements Flasher {
     				this.endSession();
     			}
     		}
-    	} catch (Exception e) {e.printStackTrace();}
+        } catch (Exception e) {
+
+            throw new IOException(
+                "Flash script execution failed.", e
+            );
+        }
     }
 
     public boolean hasScript() {
@@ -721,52 +744,175 @@ public class S1Flasher implements Flasher {
             );
         }
 
-        FirmwareCompatibility.requireLiveManifestMatch(
-            liveConnectionIdentified
-                && USBFlash.owns(usbSession),
-            currentdevice,
-            _bundle.getDevice(),
-            model -> Devices.getDeviceFromVariant(model) != null
-        );
+        if (legacyRecovery != null) {
 
-        log.info(
-            "Firmware manifest and connected model match: "
-            + currentdevice
-        );
+            legacyRecovery.requireLiveMatch(
+                liveConnectionIdentified
+                    && USBFlash.owns(usbSession),
+                currentdevice,
+                model -> Devices.getDeviceFromVariant(model) != null
+            );
 
-    	try {
-		    log.info("Start Flashing");
-		    sendLoader();
-		    bc = getBootConfig();
-		    loadTAFiles();
-		    if (hasScript()) {
-		    	if (checkScript())
-		    		runScript();
-		    }
-		    else {
-		    	DeviceEntry dev = Devices.getDeviceFromVariant(getCurrentDevice());
-		    	if (!dev.isFlashScriptMandatory()) {
-			    	log.info("No flash script found. Using 0.9.18 flash engine");
-			    	oldFlashEngine();
-		    	}
-		    	else {
-		    		log.info("No flash script found.");
-		    		log.info("Flash script is mandatory. Closing session");
-		        	closeDevice(0x01);
-		    	}
-		    }
-			log.info("Flashing finished.");
-			log.info("Please unplug and start your phone");
-			log.info("For flashtool, Unknown Sources and Debugging must be checked in phone settings");
-			LogProgress.initProgress(0);
-    	}
-    	catch (Exception ioe) {
-    		ioe.printStackTrace();
-    		close();
-    		log.error(ioe.getMessage());
-    		log.error("Error flashing. Aborted");
-    		LogProgress.initProgress(0);
-    	}
+            legacyRecovery.verify();
+
+            if (modded_loader) {
+                throw new IOException(
+                    "Modified loader detected. Recovery refused."
+                );
+            }
+
+            DeviceEntry device =
+                Devices.getDeviceFromVariant(currentdevice);
+
+            if (device == null
+                    || device.isFlashScriptMandatory()) {
+
+                throw new IOException(
+                    "Device requires an unsupported recovery procedure."
+                );
+            }
+
+            log.info(
+                "Authorised legacy recovery hardware match: "
+                + currentdevice
+            );
+
+        } else {
+
+            FirmwareCompatibility.requireLiveManifestMatch(
+                liveConnectionIdentified
+                    && USBFlash.owns(usbSession),
+                currentdevice,
+                _bundle.getDevice(),
+                model -> Devices.getDeviceFromVariant(model) != null
+            );
+
+            log.info(
+                "Firmware manifest and connected model match: "
+                + currentdevice
+            );
+        }
+
+        try {
+
+            if (legacyRecovery != null) {
+
+                for (Category category :
+                        _bundle.getMeta().getAllEntries(true)) {
+
+                    if (category.getEntries().size() != 1
+                            || category.isSoftware()
+                                == category.isSystem()) {
+
+                        throw new IOException(
+                            "Unexpected recovery image category."
+                        );
+                    }
+
+                    BundleEntry entry =
+                        category.getEntries().get(0);
+
+                    SinFile image = new SinFile(
+                        new File(entry.getAbsolutePath())
+                    );
+
+                    if (image.getVersion() != 1
+                            || !image.getType().isEmpty()
+                            || isBoot(entry.getAbsolutePath())) {
+
+                        throw new IOException(
+                            "Unsupported recovery image: "
+                            + entry.getName()
+                        );
+                    }
+                }
+            }
+
+            log.info("Start Flashing");
+
+            sendLoader();
+
+            if (legacyRecovery != null) {
+
+                log.info(
+                    "Using restricted legacy recovery engine"
+                );
+
+                setFlashState(true);
+
+                sendSoftware();
+                sendSystem();
+
+                setFlashState(false);
+
+                finishLegacyFlashSession();
+
+            } else {
+
+                bc = getBootConfig();
+                loadTAFiles();
+
+                if (hasScript()) {
+
+                    if (!checkScript()) {
+                        throw new IOException(
+                            "Flash script validation failed or was cancelled."
+                        );
+                    }
+
+                    runScript();
+
+                } else {
+
+                    DeviceEntry dev =
+                        Devices.getDeviceFromVariant(
+                            getCurrentDevice()
+                        );
+
+                    if (dev == null) {
+                        throw new IOException(
+                            "Connected device is not registered."
+                        );
+                    }
+
+                    if (dev.isFlashScriptMandatory()) {
+                        throw new IOException(
+                            "Required flash script was not found."
+                        );
+                    }
+
+                    log.info(
+                        "No flash script found. "
+                        + "Using 0.9.18 flash engine"
+                    );
+
+                    oldFlashEngine();
+                }
+            }
+
+            log.info("Flashing finished.");
+            log.info("Please unplug and start your phone");
+
+        } catch (IOException | X10FlashException ex) {
+
+            abortConnection();
+
+            log.error("Flashing failed. Operation aborted.", ex);
+
+            throw ex;
+
+        } catch (Exception ex) {
+
+            abortConnection();
+
+            log.error("Flashing failed. Operation aborted.", ex);
+
+            throw new IOException("Flashing failed.", ex);
+
+        } finally {
+
+            LogProgress.initProgress(0);
+        }
     }
 
     public void sendPartition() throws FileNotFoundException, IOException, X10FlashException, SinFileException {
@@ -890,31 +1036,58 @@ public class S1Flasher implements Flasher {
     	closeTA();
     }
 
-    public void oldFlashEngine() {
-    	try {
-    		if (_bundle.hasCmd25()) {
-		    	log.info("Disabling final data verification check");
-		    	this.disableFinalVerification();
-		    }
-		    setFlashState(true);
-		    sendPartition();
-		    sendSecro();
-		    sendBootDelivery();
-		    sendBoot();
-			sendSoftware();
-			sendSystem();
-			sendTAFiles();
-			sendElabel();
-        	setFlashState(false);
-        	closeDevice(0x01);
-    	}
-    	catch (Exception ioe) {
-    		ioe.printStackTrace();
-    		close();
-    		log.error(ioe.getMessage());
-    		log.error("Error flashing. Aborted");
-    		LogProgress.initProgress(0);
-    	}
+    public void oldFlashEngine()
+            throws IOException, X10FlashException {
+
+        try {
+
+            if (_bundle.hasCmd25()) {
+                log.info("Disabling final data verification check");
+                disableFinalVerification();
+            }
+
+            setFlashState(true);
+            sendPartition();
+            sendSecro();
+            sendBootDelivery();
+            sendBoot();
+            sendSoftware();
+            sendSystem();
+            sendTAFiles();
+            sendElabel();
+            setFlashState(false);
+
+            finishLegacyFlashSession();
+
+        } catch (IOException | X10FlashException ex) {
+
+            throw ex;
+
+        } catch (Exception ex) {
+
+            throw new IOException(
+                "Legacy flash engine failed.", ex
+            );
+        }
+    }
+
+    private void finishLegacyFlashSession()
+            throws IOException, X10FlashException {
+
+        if (!USBFlash.owns(usbSession)) {
+            throw new IOException(
+                "USB session lost before flash completion."
+            );
+        }
+
+        try {
+
+            endSession(0x01);
+
+        } finally {
+
+            releaseUsbSession();
+        }
     }
 
     public Bundle getBundle() {
@@ -1081,11 +1254,31 @@ public class S1Flasher implements Flasher {
     			log.info("Unable to read from phone after having opened it.");
     			log.info("trying to continue anyway");
     		}
-    	    cmd = new S1Command(_bundle.simulate());
+            if (legacyRecovery != null
+                    && (phoneprops == null
+                        || phoneprops.getProperty("VER") == null
+                        || modded_loader)) {
+
+                throw new IOException(
+                    "Unable to establish a supported stock boot version."
+                );
+            }
+
+            cmd = new S1Command(_bundle.simulate());
     	    hookDevice(false);
     	    log.info("Phone ready for flashmode operations.");
 		    getDevInfo();
-			if (_bundle.getDevice()!=null) {
+			if (legacyRecovery != null) {
+
+                legacyRecovery.requireLiveMatch(
+                    USBFlash.owns(usbSession),
+                    currentdevice,
+                    model -> Devices.getDeviceFromVariant(model) != null
+                );
+
+                found = true;
+
+            } else if (_bundle.getDevice()!=null) {
 				if (_bundle.getDevice().length()>0 && !currentdevice.equals(_bundle.getDevice())) {
 						log.error(
                             "The bundle does not match the connected device. "

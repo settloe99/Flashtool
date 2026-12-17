@@ -21,6 +21,8 @@ import org.eclipse.swt.custom.ScrolledComposite;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.swt.widgets.TreeItem;
 import org.flashtool.flashsystem.Bundle;
+import org.flashtool.flashsystem.LegacyFirmwareRecoveryWorkspace;
+import org.eclipse.jface.dialogs.MessageDialog;
 import org.flashtool.flashsystem.Category;
 import org.flashtool.gui.models.ContentContentProvider;
 import org.flashtool.gui.models.ContentLabelProvider;
@@ -62,6 +64,8 @@ import org.flashtool.flashsystem.FirmwareBuildProperties;
 public class FTFSelector extends Dialog {
 
 	protected Bundle result;
+    private boolean flashConfirmed;
+    private LegacyFirmwareRecoveryWorkspace authorisedRecovery;
 	protected Shell shlFirmwareSelector;
 	private boolean simulate = false;
 	private int maxbuffer = 0;
@@ -98,6 +102,11 @@ public class FTFSelector extends Dialog {
 
 	public Object open(String pathname, String ftfname) {
 
+        flashConfirmed = false;
+        authorisedRecovery = null;
+        result = null;
+        currentfirm = null;
+
 		createContents();
 
 		btnFlash = new Button(shlFirmwareSelector, SWT.NONE);
@@ -128,12 +137,16 @@ public class FTFSelector extends Dialog {
 				display.sleep();
 			}
 		}
+        if (flashConfirmed && authorisedRecovery != null) {
+            return authorisedRecovery;
+        }
+
 		if (result!=null) {
 			result.setSimulate(simulate);
 			result.setMaxBuffer(maxbuffer);
 		}
-		return result;
-	}
+		return flashConfirmed ? result : null;
+    }
 
 	private void createContents() {
 
@@ -573,6 +586,45 @@ public class FTFSelector extends Dialog {
             FirmwareBuildProperties properties =
                 result.buildProperties();
 
+            String resolvedVariant =
+                result.resolveLegacyVariant(
+                    model -> org.flashtool.system.Devices
+                        .getDeviceFromVariant(model) != null
+                );
+
+            log.info(
+                "Firmware archive SHA-256: "
+                + result.archiveSha256()
+            );
+
+            log.info(
+                "Resolved legacy variant: "
+                + (resolvedVariant == null
+                    ? "Unresolved"
+                    : resolvedVariant)
+            );
+
+            if (resolvedVariant != null) {
+
+                firms.addInspectedLegacyFirmware(
+                    archive, result
+                );
+
+                int unresolvedCount =
+                    firms.getLegacyFirmwareFiles().size();
+
+                btnLegacyFirmware.setText(
+                    "Unresolved firmware (" + unresolvedCount + ")"
+                );
+
+                btnLegacyFirmware.setEnabled(
+                    unresolvedCount > 0
+                );
+
+                updateContent(false);
+                treeViewerFirmwares.expandAll();
+            }
+
             WidgetTask.openOKBox(
                 shlFirmwareSelector,
 
@@ -585,8 +637,11 @@ public class FTFSelector extends Dialog {
                 + "Embedded model: "
                 + properties.getModel() + "\n"
 
-                + "Embedded device: "
-                + properties.getDevice() + "\n"
+                + "Resolved variant: "
+                + (resolvedVariant == null
+                    ? "Unresolved"
+                    : resolvedVariant)
+                + "\n"
 
                 + "Product: "
                 + properties.getProductName() + "\n"
@@ -628,6 +683,360 @@ public class FTFSelector extends Dialog {
             Thread.currentThread().interrupt();
 
             log.warn("Firmware inspection interrupted");
+
+        } catch (Exception ex) {
+
+            log.error("Legacy firmware preview failed", ex);
+
+            WidgetTask.openOKBox(
+                shlFirmwareSelector,
+                "Unable to prepare firmware preview:\n\n"
+                + ex.getMessage()
+            );
+        }
+    }
+
+    private void validateLegacyPreview() {
+
+        if (currentfirm == null
+                || !currentfirm.isLegacyPreview()) {
+            return;
+        }
+
+        final Firmware preview = currentfirm;
+
+        AtomicReference<
+            org.flashtool.flashsystem.LegacyFirmwarePreflight.Plan
+        > validated = new AtomicReference<>();
+
+        AtomicReference<LegacyFirmwareRecoveryWorkspace>
+            prepared = new AtomicReference<>();
+
+        try {
+
+            ProgressMonitorDialog progress =
+                new ProgressMonitorDialog(shlFirmwareSelector);
+
+            progress.run(true, false, monitor -> {
+
+                monitor.beginTask(
+                    "Validating firmware: " + preview.getFilename(),
+                    IProgressMonitor.UNKNOWN
+                );
+
+                try {
+
+                    DeviceEntry device =
+                        org.flashtool.system.Devices
+                            .getDeviceFromVariant(preview.getDevice());
+
+                    if (device == null) {
+                        throw new java.io.IOException(
+                            "Resolved device is not registered."
+                        );
+                    }
+
+                    validated.set(
+                        org.flashtool.flashsystem.LegacyFirmwarePreflight
+                            .validate(
+                                preview.getBundle(),
+                                preview.getLegacyInspection(),
+                                model -> org.flashtool.system.Devices
+                                    .getDeviceFromVariant(model) != null,
+                                java.nio.file.Path.of(device.getLoader()),
+                                device.getLoaderMD5()
+                            )
+                    );
+
+                    monitor.subTask(
+                        "Preparing verified firmware components"
+                    );
+
+                    prepared.set(
+                        LegacyFirmwareRecoveryWorkspace.prepare(
+                            preview.getBundle(),
+                            preview.getLegacyInspection(),
+                            validated.get(),
+                            model -> org.flashtool.system.Devices
+                                .getDeviceFromVariant(model) != null,
+                            java.nio.file.Path.of(device.getLoader()),
+                            device.getLoaderMD5()
+                        )
+                    );
+
+                    log.info(
+                        "Verified firmware preparation passed."
+                    );
+
+                } catch (Exception ex) {
+
+                    throw new InvocationTargetException(ex);
+
+                } finally {
+
+                    monitor.done();
+                }
+            });
+
+            var plan = validated.get();
+
+            log.info("=== Offline legacy firmware preflight ===");
+            log.info("Device variant: " + plan.variant());
+            log.info("Firmware version: " + plan.version());
+            log.info("Archive SHA-256: " + plan.archiveSha256());
+            log.info("Loader SHA-256: " + plan.loaderSha256());
+            log.info("Selected components: "
+                + plan.selectedComponents());
+
+            log.info("Offline firmware preflight passed.");
+
+            WidgetTask.openOKBox(
+                shlFirmwareSelector,
+
+                "Offline firmware validation passed.\n\n"
+                + "Device: " + plan.variant() + "\n"
+                + "Version: " + plan.version() + "\n\n"
+
+                + "Selected components:\n"
+                + String.join("\n", plan.selectedComponents())
+                + "\n\n"
+
+                + "Archive fingerprint: Verified\n"
+                + "Prepared SIN fingerprints: Verified\n"
+                + "Preparation workspace: Verified\n"
+                + "Registered loader: Matched\n"
+                + "TA files: Excluded\n"
+                + "Final verification: Enabled\n\n"
+
+                + "Firmware authenticity: Unverified\n"
+                + "Flashing authorisation: Not granted\n\n"
+
+                + "No phone was accessed or flashed."
+            );
+
+            if (simulate) {
+
+                log.info(
+                    "Simulation selected. Physical recovery refused."
+                );
+
+                return;
+            }
+
+            MessageDialog authorisation = new MessageDialog(
+                shlFirmwareSelector,
+                "Authorise legacy firmware recovery",
+                null,
+
+                "Device: " + plan.variant() + "\n"
+                + "Firmware: " + plan.version() + "\n\n"
+
+                + "This operation will erase existing user data "
+                + "and reinstall the selected firmware.\n\n"
+
+                + "Firmware integrity and compatibility have been "
+                + "checked, but Sony's signatures have not been "
+                + "independently authenticated.\n\n"
+
+                + "A failed or incompatible flash may leave the "
+                + "phone unusable.\n\n"
+
+                + "Only continue if you accept these risks.",
+
+                MessageDialog.WARNING,
+
+                new String[] {
+                    "Erase and flash",
+                    "Identify only",
+                    "Cancel"
+                },
+
+                2
+            );
+
+            int decision = authorisation.open();
+
+            if (decision == 1) {
+
+                identifyLegacyDevice(plan.variant());
+
+            } else if (decision == 0) {
+
+                final int recoveryBuffer = maxbuffer;
+
+                progress.run(true, false, monitor -> {
+
+                    monitor.beginTask(
+                        "Authorising verified recovery workspace",
+                        IProgressMonitor.UNKNOWN
+                    );
+
+                    try {
+
+                        prepared.get().authoriseForFlash(
+                            recoveryBuffer
+                        );
+
+                    } catch (Exception ex) {
+
+                        throw new InvocationTargetException(ex);
+
+                    } finally {
+
+                        monitor.done();
+                    }
+                });
+
+                log.warn(
+                    "User explicitly authorised legacy firmware "
+                    + "recovery, including data erasure."
+                );
+
+                shlFirmwareSelector.dispose();
+
+                authorisedRecovery = prepared.getAndSet(null);
+                flashConfirmed = true;
+                result = null;
+            }
+
+        } catch (InvocationTargetException ex) {
+
+            Throwable cause = ex.getCause();
+
+            log.error("Offline firmware preflight failed", cause);
+
+            WidgetTask.openOKBox(
+                shlFirmwareSelector,
+                "Offline firmware validation failed:\n\n"
+                + (cause == null
+                    ? ex.getMessage()
+                    : cause.getMessage())
+            );
+
+        } catch (InterruptedException ex) {
+
+            Thread.currentThread().interrupt();
+
+            log.warn("Offline firmware validation interrupted");
+
+        } finally {
+
+            LegacyFirmwareRecoveryWorkspace unused =
+                prepared.getAndSet(null);
+
+            if (unused != null) {
+
+                try {
+
+                    unused.close();
+
+                    log.info(
+                        "Unused recovery workspace cleaned."
+                    );
+
+                } catch (Exception ex) {
+
+                    log.error(
+                        "Unable to clean recovery workspace", ex
+                    );
+                }
+            }
+        }
+    }
+
+    private void identifyLegacyDevice(String expectedModel) {
+
+        AtomicReference<
+            org.flashtool.flashsystem.S1DeviceIdentification.DeviceInfo
+        > identified = new AtomicReference<>();
+
+        try {
+
+            String connection =
+                WidgetTask.openWaitDeviceForFlashmode(
+                    shlFirmwareSelector
+                );
+
+            if (!"OK".equals(connection)) {
+                return;
+            }
+
+            ProgressMonitorDialog progress =
+                new ProgressMonitorDialog(shlFirmwareSelector);
+
+            progress.run(true, false, monitor -> {
+
+                monitor.beginTask(
+                    "Reading connected hardware model",
+                    IProgressMonitor.UNKNOWN
+                );
+
+                try {
+
+                    identified.set(
+                        org.flashtool.flashsystem.S1DeviceIdentification
+                            .identify(expectedModel)
+                    );
+
+                } catch (Exception ex) {
+
+                    throw new InvocationTargetException(ex);
+
+                } finally {
+
+                    monitor.done();
+                }
+            });
+
+            var device = identified.get();
+
+            log.info(
+                "Hardware identification passed: "
+                + device.model()
+            );
+
+            log.info(
+                "Boot version: " + device.bootVersion()
+            );
+
+            WidgetTask.openOKBox(
+                shlFirmwareSelector,
+
+                "Hardware identification passed.\n\n"
+                + "Expected model: " + expectedModel + "\n"
+                + "Connected model: " + device.model() + "\n"
+                + "Boot version: " + device.bootVersion() + "\n\n"
+
+                + "No loader was uploaded.\n"
+                + "No partitions were flashed.\n\n"
+                + "You may disconnect the phone."
+            );
+
+        } catch (InvocationTargetException ex) {
+
+            Throwable cause = ex.getCause();
+
+            log.error("Hardware identification failed", cause);
+
+            WidgetTask.openOKBox(
+                shlFirmwareSelector,
+
+                "Hardware identification failed:\n\n"
+                + (cause == null
+                    ? ex.getMessage()
+                    : cause.getMessage())
+            );
+
+        } catch (InterruptedException ex) {
+
+            Thread.currentThread().interrupt();
+
+            log.warn("Hardware identification interrupted");
+
+        } finally {
+
+            org.flashtool.system.DeviceChangedListener
+                .enableDetection();
         }
     }
 
@@ -656,6 +1065,7 @@ public class FTFSelector extends Dialog {
                 unresolvedCount > 0
             );
 
+            btnFlash.setText("Flash");
             btnFlash.setEnabled(false);
             btnCheckFinal.setEnabled(false);
             btnCheckFinal.setSelection(false);
@@ -831,14 +1241,27 @@ public class FTFSelector extends Dialog {
 		});
 
 		btnFlash.addSelectionListener(new SelectionAdapter() {
-			@Override
-			public void widgetSelected(SelectionEvent e) {
-				shlFirmwareSelector.dispose();
-			}
-		});
+            @Override
+            public void widgetSelected(SelectionEvent e) {
+
+                if (currentfirm == null || result == null) {
+                    return;
+                }
+
+                if (currentfirm.isLegacyPreview()) {
+                    validateLegacyPreview();
+                    return;
+                }
+
+                flashConfirmed = true;
+                shlFirmwareSelector.dispose();
+            }
+        });
 
 		treeFirmwares.addListener(SWT.Selection, new Listener() {
 		      public void handleEvent(Event e) {
+
+                btnFlash.setText("Flash");
 		    	  if (treeFirmwares.getSelectionCount()==0) {
 		    		  currentfirm=null;
 		    		  result=null;
@@ -852,8 +1275,16 @@ public class FTFSelector extends Dialog {
 			    		  TreeDeviceCustomizationRelease rel = (TreeDeviceCustomizationRelease)selection.getData();
 			    		  currentfirm=rel.getFirmware();
 			    		  result=currentfirm.getBundle();
-			    		  btnFlash.setEnabled(true);
-			    		  btnCheckFinal.setEnabled(true);
+                btnFlash.setText(
+                    currentfirm.isLegacyPreview()
+                        ? "Validate"
+                        : "Flash"
+                );
+
+                btnFlash.setEnabled(true);
+                btnCheckFinal.setEnabled(
+                    !currentfirm.isLegacyPreview()
+                );
 			    		  btnCheckFinal.setSelection(result.hasCmd25());
 			    	  }
 			    	  else {
