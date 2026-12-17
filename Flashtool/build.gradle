@@ -108,6 +108,19 @@ nsis {
         runIn =  file("${projectDir}/build/install/Flashtool")
 }
 
+// Shell resources retained for existing community functionality.
+def publicShellResources = [
+    "busyhelper",
+    "checkperms",
+    "clearcache",
+    "instbusybox",
+    "reboot",
+    "remount",
+    "sysadd",
+    "sysremove",
+    "sysrun"
+] as Set
+
 distributions {
     main {
         contents {
@@ -125,6 +138,13 @@ distributions {
                     // The installDist allowlist validates the permitted files.
                     if (project.findProperty("rootingDev")?.toString() != "true") {
                         exclude 'root/**'
+                        exclude { entry ->
+                            !entry.isDirectory() &&
+                                entry.relativePath.pathString.startsWith('shells/') &&
+                                !publicShellResources.contains(
+                                    entry.relativePath.pathString.substring('shells/'.length())
+                                )
+                        }
                     }
                 }
 
@@ -157,6 +177,30 @@ installDist.doLast() {
             // development builds, using an explicit file allowlist.
             def packagedRoot = file("$dist/FlashTool.app/Contents/MacOS/custom/root")
             def rootingDev = project.findProperty("rootingDev")?.toString() == "true"
+
+            if (!rootingDev) {
+                def packagedShells = file(
+                    "$dist/FlashTool.app/Contents/MacOS/custom/shells"
+                )
+
+                def actualShellResources = fileTree(packagedShells).files.collect { resource ->
+                    packagedShells.toPath()
+                        .relativize(resource.toPath())
+                        .toString()
+                        .replace('\\', '/')
+                } as Set
+
+                if (actualShellResources != publicShellResources) {
+                    throw new GradleException(
+                        "Public shell resource allowlist mismatch. " +
+                        "Missing: ${publicShellResources - actualShellResources}; " +
+                        "Unexpected: ${actualShellResources - publicShellResources}"
+                    )
+                }
+
+                println "Verified public shell resource allowlist: " +
+                    "${actualShellResources.size()} files"
+            }
 
             if (packagedRoot.exists()) {
                 if (!rootingDev) {
@@ -361,19 +405,45 @@ installDist.doLast {
             "COPYING": "LICENSE",
             "LICENSING.md": "LICENSING.md",
             "THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES",
-            "THIRD_PARTY_JARS_RC1.csv": "THIRD_PARTY_JARS_RC1.csv"
+            "THIRD_PARTY_JARS_RC1.csv": "THIRD_PARTY_JARS_RC1.csv",
+            "THIRD_PARTY_JARS_RC3.csv": "THIRD_PARTY_JARS_RC3.csv",
+            "THIRD_PARTY_SOURCES_RC3.sha256": "THIRD_PARTY_SOURCES_RC3.sha256",
+            "third_party/libusb/COPYING": "ThirdPartyLicences/libusb/COPYING",
+            "third_party/libusb/AUTHORS": "ThirdPartyLicences/libusb/AUTHORS",
+            "third_party/unyaffs/COPYING": "ThirdPartyLicences/unyaffs/COPYING",
+            "third_party/unyaffs/README.md": "ThirdPartyLicences/unyaffs/README.md",
+            "third_party/temurin/release": "ThirdPartyLicences/temurin/release"
         ].each { sourceName, targetName ->
             def source = rootProject.file(sourceName)
             if (!source.isFile()) {
                 throw new GradleException("Missing release notice: ${source}")
             }
+            def target = new File(noticeDest, targetName)
+            target.parentFile.mkdirs()
+
             java.nio.file.Files.copy(
                 source.toPath(),
-                new File(noticeDest, targetName).toPath(),
+                target.toPath(),
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING
             )
         }
-        // Ensure all three files are inside the bundle when it is signed.
+        // Preserve original third-party Java licence and notice files.
+        // Raw POM evidence and compiled notice classes are not distributed.
+        def javaAuditDir = rootProject.file("third_party/java-audit")
+
+        if (!javaAuditDir.isDirectory()) {
+            throw new GradleException("Missing Java licensing evidence directory")
+        }
+
+        project.copy {
+            from(javaAuditDir)
+            into(new File(noticeDest, "ThirdPartyLicences/java"))
+            include "**/binary-notices/**"
+            include "**/source-notices/**"
+            exclude "**/*.class"
+        }
+
+        // All distribution notices must be present before final signing.
 
         // Remove problematic metadata from the assembled copy only.
         project.exec {
@@ -477,7 +547,7 @@ task createDMG() {
 
         def outputFile = new File(
             outputDir,
-            "Flashtool-${flashtoolVersion}-mac-arm64-community-rc3-dev2.dmg"
+            "Flashtool-${flashtoolVersion}-mac-arm64-community-rc3.dmg"
         )
 
         delete stagingDir

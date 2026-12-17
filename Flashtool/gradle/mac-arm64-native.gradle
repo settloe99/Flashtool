@@ -36,7 +36,7 @@ ext.stagePinnedMacArm64Native = { File nativeRoot ->
         if (!src.isFile()) {
             String instructions = relative == 'unyaffs'
                 ? 'Run bash scripts/build-unyaffs-macos-arm64.sh from the repository root.'
-                : 'Run bootstrap-mac-arm64-native.sh on the build machine.'
+                : 'Run python3 tools/prepare-flashtool-arm64-build.py with the verified native inputs.'
 
             throw new GradleException(
                 "Missing pinned native dependency: ${src}\n${instructions}"

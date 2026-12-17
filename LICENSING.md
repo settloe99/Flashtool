@@ -22,7 +22,7 @@ The upstream 0.9.36 source no longer contains the original top-level licence dec
 
 Existing valid GPL grants remain relevant to previously licensed code. However, this does not independently establish the licensing status of every addition made in later upstream revisions.
 
-This question will be addressed before public binary distribution.
+An earlier request for clarification from the original developer received no response. The licensing status remains unresolved.
 
 ## Third-party components
 

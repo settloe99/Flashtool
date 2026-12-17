@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.eclipse.platform</groupId>
+  <artifactId>org.eclipse.swt.cocoa.macosx.aarch64</artifactId>
+  <version>3.132.0</version>
+  <name>Standard Widget Toolkit for Mac OS X (Cocoa) on aarch64</name>
+  <description>Standard Widget Toolkit for Mac OS X (Cocoa) on aarch64</description>
+  <url>https://github.com/eclipse-platform/eclipse.platform.swt/</url>
+  <organization>
+    <name>Eclipse Foundation</name>
+    <url>https://www.eclipse.org</url>
+  </organization>
+  <licenses>
+    <license>
+      <name>EPL-2.0</name>
+      <url>https://www.eclipse.org/legal/epl-2.0/</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <url>https://github.com/eclipse-platform/eclipse.platform.swt/graphs/contributors</url>
+    </developer>
+  </developers>
+  <scm>
+    <connection>scm:git:https://github.com/eclipse-platform/eclipse.platform.swt.git</connection>
+    <developerConnection>scm:git:https://github.com/eclipse-platform/eclipse.platform.swt.git</developerConnection>
+    <tag>a0d6ffcfa2fe09e1962677bc78703adbeea6dff6</tag>
+    <url>https://github.com/eclipse-platform/eclipse.platform.swt/tree/a0d6ffcfa2fe09e1962677bc78703adbeea6dff6/binaries/org.eclipse.swt.cocoa.macosx.aarch64</url>
+  </scm>
+  <issueManagement>
+    <system>GitHub</system>
+    <url>https://github.com/eclipse-platform/eclipse.platform.swt/issues</url>
+  </issueManagement>
+  <dependencies>
+    <dependency>
+      <groupId>org.eclipse.platform</groupId>
+      <artifactId>org.eclipse.swt</artifactId>
+      <version>3.132.0</version>
+      <optional>false</optional>
+    </dependency>
+  </dependencies>
+</project>

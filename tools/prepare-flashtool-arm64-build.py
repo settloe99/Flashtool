@@ -2,7 +2,7 @@
 """Prepare verified builder-side inputs for Flashtool's existing ARM64 Gradle build.
 
 Run from the repository root. Does not change Git-tracked files or create a DMG.
-The native cache requires byte-for-byte copies of the previously verified tools.
+The native cache requires three pinned inputs; unyaffs is verified separately.
 """
 
 import argparse
@@ -117,6 +117,9 @@ def prepare_native(cache, pins, source):
     cache.mkdir(parents=True, exist_ok=True)
     missing = []
     for relative, mode in NATIVE_FILES.items():
+        if relative == 'unyaffs':
+            continue
+
         dest = cache / relative
         if not dest.is_file():
             missing.append(relative)
@@ -162,7 +165,7 @@ def prepare_native(cache, pins, source):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--native-source', type=Path,
-                        help='Optional directory containing the four exact verified native files')
+                        help='Optional directory containing the three exact verified native cache inputs')
     parser.add_argument('--offline', action='store_true',
                         help='Refuse to download the Temurin archive if it is missing')
     args = parser.parse_args()
@@ -177,9 +180,26 @@ def main():
     pins = read_native_pins(gradle / 'mac-arm64-native.gradle')
     cache = Path.home() / '.cache/flashtool'
     prepare_jdk(cache / ('temurin-' + JDK_VERSION), expected, args.offline)
+    unyaffs = (
+        repo / "Flashtool/src/main/resources/native/mac/"
+        "FlashTool.app/Contents/MacOS/x10flasher_native/unyaffs"
+    )
+
+    require(
+        unyaffs.is_file(),
+        "Source-built unyaffs missing. Run bash scripts/build-unyaffs-macos-arm64.sh."
+    )
+
+    require(
+        sha256(unyaffs) == pins['unyaffs'],
+        "Source-built unyaffs fingerprint mismatch. Review the build before updating the pin."
+    )
+
+    print("PASS  Source-built unyaffs", flush=True)
+
     prepare_native(cache / 'mac-arm64', pins, args.native_source)
     print('\nBuilder-side ARM64 inputs are verified and ready.', flush=True)
-    print('Next: bash ./gradlew :Flashtool:createDMG --rerun-tasks', flush=True)
+    print('Next: bash ./gradlew :Flashtool:installDist', flush=True)
 
 
 if __name__ == '__main__':

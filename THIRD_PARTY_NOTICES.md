@@ -2,7 +2,7 @@
 
 **Status: PRE-RELEASE INVENTORY, NOT FINAL REDISTRIBUTION CLEARANCE.**
 
-This document identifies components observed in **Flashtool 0.9.36.0 macOS ARM64 Community RC1**. It accompanies the RC2 preparation build so we can finish attribution against exactly the distributed components. Recording a component here **does not** prove that the actual bundled binary is licensed for redistribution, or that all licence conditions have been satisfied. Do not publish the DMG until the separate release checklist is closed.
+This document identifies components observed in **Flashtool 0.9.36.0 macOS ARM64 Community RC1**. The inventory has been extended for the RC3 release candidate, retaining the RC1 baseline for comparison. Recording a component here **does not** prove that the actual bundled binary is licensed for redistribution, or that all licence conditions have been satisfied. Do not publish the DMG until the separate release checklist is closed.
 
 ## Main application
 
@@ -22,8 +22,8 @@ Source and project history: https://github.com/Androxyde/Flashtool and https://g
 
 | Component | Source/provenance | Reported licensing context | Outstanding release work |
 |---|---|---|---|
-| `adb`, `fastboot` | Identical to the developer's Homebrew-installed Android Platform Tools copies at RC1 preparation | AOSP is predominantly Apache-2.0, but the exact platform-tools binaries and their included code require checking | Obtain official package notices, record exact binary release, validate any third-party bundled licensing and redistribution basis |
-| `libusbx-1.0.0.dylib` (and relative symlink) | Byte-identical to the Homebrew libusb development copy before relocation and signing | libusb project: LGPL-2.1-or-later | Include complete LGPL licence and applicable source / relinking information; document the changed install name applied to the packaged binary |
+| `adb`, `fastboot` | Android Platform Tools 37.0.1-15733141, pinned macOS ARM64 binaries | AOSP is predominantly Apache-2.0, but the exact platform-tools binaries and their included code require checking | Exact binary release recorded; package notices and redistribution basis remain outstanding |
+| `libusbx-1.0.0.dylib` (and relative symlink) | Homebrew libusb 1.0.30, byte-identical before relocation and signing; verified source archive and build recipe retained in third_party/libusb/ | libusb project: LGPL-2.1-or-later | Source archive, COPYING, AUTHORS and Homebrew recipe retained. Packaging changes install name to @loader_path/libusbx-1.0.0.dylib and re-signs the library. Release source delivery and relinking arrangements remain outstanding |
 | `unyaffs` | RC1 used the Homebrew executable. RC3 macOS ARM64 executable is built from verified, unmodified unyaffs 0.9.7 source retained in `third_party/unyaffs/`, with build instructions in `scripts/build-unyaffs-macos-arm64.sh` | GPL-2.0-only; separately executed native utility | Include licence and corresponding source with public distribution; validate older macOS compatibility and extraction safety. Windows and Linux binary provenance remains outstanding |
 
 References: https://source.android.com/docs/setup/about/faqs ; https://android.googlesource.com/platform/packages/modules/adb/ ; https://github.com/libusb/libusb ; https://formulae.brew.sh/formula/unyaffs
@@ -98,8 +98,22 @@ Sources: https://www.eclipse.org/legal/epl/epl-v20.html ; https://www.eclipse.or
 
 The RC1 catalogue also includes 27 scripts in `custom/shells`, including historically rooting-related shell scripts. Their presence and any runnable dependency paths must be reviewed; removing the `custom/root` directory alone is not proof all legacy functions are gone. Also assess icon/artwork and any firmware/device data included in the distributed source/resources.
 
+### RC3 shell resource audit
+
+The 27 historical shell resources have been reviewed against the
+previously GPLv3+-declared upstream revision d4cba66. Of these,
+26 are byte-for-byte identical to historical files and one has
+subsequent modifications.
+
+The macOS RC3 public distribution retains nine shell resources
+for existing compatibility and excludes the remaining 18.
+The source repository retains the historical resources.
+
+Historical fingerprint matches provide provenance evidence but
+do not independently establish all redistribution rights.
+
 ## Supplying full notices and corresponding source
 
 For public distribution, fill the outstanding verification items above and include the relevant complete licence texts, upstream copyright/NOTICE material, and corresponding source or source-offer arrangements required by each licence. The repository's `COPYING` addresses the historical principal-application GPL grant only; it does not satisfy every component-specific obligation.
 
-This inventory is produced for review of the actual RC1 baseline. It is not legal advice and does not certify RC2 as publishable.
+This inventory records the RC3 candidate and historical RC1 baseline. It does not certify redistribution clearance.

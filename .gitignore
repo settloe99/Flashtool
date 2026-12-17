@@ -4,5 +4,8 @@
 # Ignore Gradle build output directory
 build/
 
+# Local development-only rooting resources
+/Flashtool/src/main/resources/custom/root/
+
 Flashtool/bin/
 Flashtool/build/
