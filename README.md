@@ -10,11 +10,11 @@ Our initial focus is native Apple Silicon support on macOS. Future development w
 
 ## Download and release status
 
-**Available pre-release: Flashtool Community Edition 0.9.36 RC2 (macOS Apple Silicon).**
+**Available pre-release: Flashtool Community Edition 0.9.36 RC3 (macOS Apple Silicon).**
 
-**[Download RC2 from GitHub Releases](https://github.com/settloe99/Flashtool/releases/tag/v0.9.36-community.1-rc2)**
+**[Download RC3 from GitHub Releases](https://github.com/settloe99/Flashtool/releases/tag/v0.9.36-community.1-rc3)**
 
-This is an initial community pre-release, not a fully validated stable release. It has been tested on an Apple Silicon Mac with a Sony Xperia E1; compatibility with other Xperia devices has not been comprehensively established.
+This is a community pre-release, not a fully validated stable release. Earlier hardware testing covered the Sony Xperia E1, and RC3 restores and validates legacy firmware recovery on the Sony Xperia Neo V (MT11i). Wider device compatibility has not been comprehensively established.
 
 ## Apple Silicon support
 
