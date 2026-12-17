@@ -29,6 +29,10 @@ public class RootJob extends Job {
 	String pck = "";
 	Shell _parent;
 
+    private final java.util.concurrent.atomic.AtomicReference<
+        AdbUtility.LegacyTestDevice
+    > authorisedLegacyTarget = new java.util.concurrent.atomic.AtomicReference<>();
+
 	public RootJob(String name) {
 		super(name);
 	}
@@ -48,13 +52,54 @@ public class RootJob extends Job {
 			pck = ppck;
 	}
 
+    public void authoriseLegacyTest(
+            AdbUtility.LegacyTestDevice target)
+            throws java.io.IOException {
+
+        LegacyRootSafety.requireUnchangedDevice(target, target);
+
+        if (!authorisedLegacyTarget.compareAndSet(null, target)) {
+
+            throw new java.io.IOException(
+                "A development device is already authorised."
+            );
+        }
+    }
+
 	protected IStatus run(IProgressMonitor monitor) {
+
+        if (monitor.isCanceled()) {
+            return Status.CANCEL_STATUS;
+        }
     	try {
 
     		if (_action.equals("doRootpsneuter"))
     			doRootpsneuter();
-    		if (_action.equals("doRootzergRush"))
-    			doRootzergRush();
+            if ("doRootzergRush".equals(_action)) {
+
+                boolean detectionAvailable =
+                    org.flashtool.system.DeviceChangedListener
+                        .usbwatch != null;
+
+                try {
+
+                    if (detectionAvailable) {
+
+                        org.flashtool.system.DeviceChangedListener
+                            .disableDetection();
+                    }
+
+                    doRootzergRush();
+
+                } finally {
+
+                    if (detectionAvailable) {
+
+                        org.flashtool.system.DeviceChangedListener
+                            .enableDetection();
+                    }
+                }
+            }
     		if (_action.equals("doRootEmulator"))
     			doRootEmulator();
     		if (_action.equals("doRootAdbRestore"))
@@ -81,55 +126,64 @@ public class RootJob extends Job {
 
     public void doRootzergRush() throws Exception {
 
-        if (pck == null || pck.isEmpty()) {
-            throw new IllegalStateException(
-                "No root management package was selected."
+        // Consume the one-time authorisation before contacting the device.
+        AdbUtility.LegacyTestDevice expected =
+            authorisedLegacyTarget.getAndSet(null);
+
+        if (expected == null) {
+
+            throw new java.io.IOException(
+                "Legacy development rooting has not been authorised."
             );
         }
 
-        if (Devices.getCurrent() == null) {
-            throw new IllegalStateException(
-                "No Xperia device is connected."
+        if (!"Superuser".equals(pck)) {
+
+            throw new java.io.IOException(
+                "Unauthorised root management package."
             );
         }
 
-        String androidVersion = Devices.getCurrent().getVersion();
+        if (!"/data/local/tmp".equals(
+                GlobalConfig.getProperty("deviceworkdir"))) {
 
-        if (androidVersion == null ||
-            !androidVersion.matches("^2\\.(2|3)(\\.|$).*")) {
-            throw new IllegalStateException(
-                "zergRush does not support Android " + androidVersion
+            throw new java.io.IOException(
+                "Unexpected development working directory."
             );
         }
 
-        String busyboxPath = Devices.getCurrent().getBusybox(false);
+        AdbUtility.LegacyTestDevice live =
+            AdbUtility.identifyLegacyTestDevice();
 
-        if (busyboxPath == null ||
-            busyboxPath.isEmpty() ||
-            !new File(busyboxPath).isFile()) {
-            throw new java.io.FileNotFoundException(
-                "Required BusyBox helper is missing: " + busyboxPath
+        LegacyRootSafety.requireUnchangedDevice(expected, live);
+
+        var device =
+            Devices.getDeviceFromVariant(live.model());
+
+        String busyboxPath =
+            device == null ? null : device.getBusybox(false);
+
+        if (busyboxPath == null || busyboxPath.isBlank()) {
+
+            throw new java.io.IOException(
+                "Verified BusyBox helper is unavailable."
             );
         }
 
-        // Record the target Xperia before any disconnection or reboot.
-        java.util.Enumeration<String> connectedDevices =
-            AdbUtility.getDevices();
+        Path customDirectory =
+            Path.of(OS.getFolderCustom());
 
-        if (!connectedDevices.hasMoreElements()) {
-            throw new IllegalStateException(
-                "No authorised ADB device is connected."
-            );
-        }
+        LegacyRootSafety.verifyResources(
+            customDirectory,
+            Path.of(busyboxPath)
+        );
 
-        String targetSerial = connectedDevices.nextElement();
+        String targetSerial = live.serial();
 
-        // Require exactly one connected device for legacy rooting.
-        if (connectedDevices.hasMoreElements()) {
-            throw new IllegalStateException(
-                "Connect only one Android device when using legacy rooting."
-            );
-        }
+        log.info(
+            "Authorised development device and all resource "
+            + "fingerprints reverified."
+        );
 
         log.info("Rooting target: " + targetSerial);
 
@@ -179,7 +233,9 @@ public class RootJob extends Job {
                     // including when decryption or ADB transfer fails.
                     Files.deleteIfExists(decryptedPayload);
                 }
-				doPushRootFilesToDevice(pck, targetSerial);
+                doPushRootFilesToDevice(
+                    pck, targetSerial, busyboxPath
+                );
                 FTShell shell = new FTShell("rootit");
                 log.info("Running part1 of Root Exploit, please wait");
                 shell.runOnDevice(targetSerial, true);
@@ -559,7 +615,8 @@ public class RootJob extends Job {
 
     private void doPushRootFilesToDevice(
         String rootpackage,
-        String targetSerial) throws Exception {
+        String targetSerial,
+        String verifiedBusyboxPath) throws Exception {
 
     String workdir =
         GlobalConfig.getProperty("deviceworkdir");
@@ -572,7 +629,7 @@ public class RootJob extends Job {
 
     AdbUtility.pushToDevice(
         targetSerial,
-        Devices.getCurrent().getBusybox(false),
+        verifiedBusyboxPath,
         workdir + "/busybox",
         true
     );

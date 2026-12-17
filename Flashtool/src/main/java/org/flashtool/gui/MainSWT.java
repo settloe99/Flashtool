@@ -113,6 +113,10 @@ public class MainSWT {
 	protected VersionCheckerJob vcheck;
 	private boolean shuttingDown = false;
 
+    private final java.util.concurrent.atomic.AtomicBoolean
+        legacyRootTestActive =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
 	/**
 	 * Open the window.
 	 */
@@ -306,13 +310,25 @@ private void runStartupStage(
 }
 
 
+    private void setDeviceMenuEnabled(boolean enabled) {
+
+        Display.getDefault().asyncExec(() -> {
+
+            if (mntmNoDevice != null
+                    && !mntmNoDevice.isDisposed()) {
+
+                mntmNoDevice.setEnabled(enabled);
+            }
+        });
+    }
+
 	public void doDisableIdent() {
 		WidgetTask.setEnabled(tltmFlash,true);
 		WidgetTask.setEnabled(tltmRoot,false);
 		WidgetTask.setEnabled(tltmAskRoot,false);
 		WidgetTask.setEnabled(tltmApkInstall,false);
 		WidgetTask.setMenuName(mntmNoDevice, "No Device");
-		WidgetTask.setEnabled(mntmNoDevice,false);
+		setDeviceMenuEnabled(false);
 		WidgetTask.setEnabled(mntmRawBackup,false);
 		WidgetTask.setEnabled(mntmRawRestore,false);
 		WidgetTask.setEnabled(mntmTARestore,false);
@@ -420,13 +436,8 @@ private void runStartupStage(
             && new File(customDir, "shells/rootit").isFile()
             && new File(customDir, "shells/rootit2").isFile();
 
-        mntmRoot.setText(
-            zergRushDevelopmentReady
-                ? "Rooting (Development)"
-                : "Rooting (not included)"
-        );
-
-        mntmRoot.setEnabled(zergRushDevelopmentReady);
+        mntmRoot.setText("Other rooting methods (unavailable)");
+        mntmRoot.setEnabled(false);
 
 		Menu menu_10 = new Menu(mntmRoot);
 		mntmRoot.setMenu(menu_10);
@@ -440,14 +451,14 @@ private void runStartupStage(
 		});
 		mntmForcePsneuter.setText("Force PsNeuter");
 
-		MenuItem mntmForceZergrush = new MenuItem(menu_10, SWT.NONE);
+		MenuItem mntmForceZergrush = new MenuItem(menu_device, SWT.NONE, 0);
 		mntmForceZergrush.addSelectionListener(new SelectionAdapter() {
 			@Override
 			public void widgetSelected(SelectionEvent e) {
 				doRoot("doRootzergRush");
 			}
 		});
-		mntmForceZergrush.setText("zergRush (Preflight Only)");
+		mntmForceZergrush.setText("zergRush (Development Test)");
         mntmForceZergrush.setEnabled(zergRushDevelopmentReady);
 
 		MenuItem mntmForceEmulator = new MenuItem(menu_10, SWT.NONE);
@@ -502,6 +513,25 @@ private void runStartupStage(
         mntmForceServicemenu.setEnabled(false);
         mntmRunRootShell.setEnabled(false);
         mntmTowelroot.setEnabled(false);
+
+        // Preserve individual development feature restrictions
+        // whenever the rooting menu is opened.
+        menu_device.addListener(SWT.Show, event -> {
+
+            mntmRoot.setEnabled(false);
+
+            mntmForceZergrush.setEnabled(
+                zergRushDevelopmentReady
+                    && !legacyRootTestActive.get()
+            );
+
+            mntmForcePsneuter.setEnabled(false);
+            mntmForceEmulator.setEnabled(false);
+            mntmForceAdbrestore.setEnabled(false);
+            mntmForceServicemenu.setEnabled(false);
+            mntmRunRootShell.setEnabled(false);
+            mntmTowelroot.setEnabled(false);
+        });
 
 		mntmBackupSystemApps = new MenuItem(menu_device, SWT.NONE);
 		mntmBackupSystemApps.addSelectionListener(new SelectionAdapter() {
@@ -1592,7 +1622,7 @@ private void runStartupStage(
 					log.info("Connected device : " + Devices.getCurrent().getName());
     		}
     		if (devid.length()>0) {
-    			WidgetTask.setEnabled(mntmNoDevice, true);
+            setDeviceMenuEnabled(true);
     			WidgetTask.setMenuName(mntmNoDevice, "My "+Devices.getCurrent().getId());
     			WidgetTask.setEnabled(mntmInstallBusybox,false);
     			WidgetTask.setEnabled(mntmBackupSystemApps,false);
@@ -2005,66 +2035,68 @@ private void runStartupStage(
 
         log.info("All zergRush rooting resources found");
 
-        if (Devices.getCurrent() == null) {
+        java.util.concurrent.atomic.AtomicReference<
+            AdbUtility.LegacyTestDevice
+        > identified = new java.util.concurrent.atomic.AtomicReference<>();
+
+        try {
+
+            org.eclipse.jface.dialogs.ProgressMonitorDialog progress =
+                new org.eclipse.jface.dialogs.ProgressMonitorDialog(
+                    shlSonyericsson
+                );
+
+            progress.run(true, false, monitor -> {
+
+                monitor.beginTask(
+                    "Identifying connected Android firmware",
+                    IProgressMonitor.UNKNOWN
+                );
+
+                try {
+
+                    identified.set(
+                        AdbUtility.identifyLegacyTestDevice()
+                    );
+
+                } catch (Exception ex) {
+
+                    throw new java.lang.reflect.InvocationTargetException(
+                        ex
+                    );
+
+                } finally {
+
+                    monitor.done();
+                }
+            });
+
+        } catch (Exception ex) {
+
+            log.error("Legacy device identification failed", ex);
+
             WidgetTask.openOKBox(
                 shlSonyericsson,
-                "All rooting resources were found.\n\n"
-                + "Connect a compatible Xperia device to "
-                + "continue the preflight checks.\n\n"
+                "Unable to identify the connected Android device.\n\n"
                 + "No rooting operation has been started."
             );
+
             return;
         }
 
-        String version = Devices.getCurrent().getVersion();
+        var target = identified.get();
 
-        if (version == null ||
-            !version.matches(
-                "^2\\.(?:2\\.[0-2]|3\\.[0-6])(?:$|[^0-9].*)"
-            )) {
+        String model = target.model();
+        String version = target.androidVersion();
+        String buildNumber = target.buildNumber();
 
-            WidgetTask.openOKBox(
-                shlSonyericsson,
-                "zergRush is intended for selected older "
-                + "Android 2.2 and 2.3 firmware.\n\n"
-                + "Detected Android version: " + version
-                + "\n\nNo rooting operation has been started."
-            );
-            return;
-        }
+        log.info(
+            "Live ADB identity: "
+            + model + " / " + version + " / " + buildNumber
+        );
 
-        String busyboxPath = Devices.getCurrent().getBusybox(false);
+        if (!target.hasApprovedFirmware()) {
 
-        if (busyboxPath == null ||
-            busyboxPath.isEmpty() ||
-            !new File(busyboxPath).isFile()) {
-
-            WidgetTask.openOKBox(
-                shlSonyericsson,
-                "A suitable BusyBox executable was not found "
-                + "in the device database.\n\n"
-                + "No rooting operation has been started."
-            );
-            return;
-        }
-
-        String model =
-            org.flashtool.system.DeviceProperties.getProperty(
-                "ro.product.model"
-            );
-
-        String buildNumber = Devices.getCurrent().getBuildId();
-
-        boolean approvedFirmware =
-            "LT15i".equalsIgnoreCase(
-                model == null ? "" : model.trim()
-            )
-            && "2.3.4".equals(version)
-            && "4.0.2.A.0.42".equalsIgnoreCase(
-                buildNumber == null ? "" : buildNumber.trim()
-            );
-
-        if (!approvedFirmware) {
             log.warn("zergRush firmware not approved for testing");
 
             WidgetTask.openOKBox(
@@ -2075,20 +2107,172 @@ private void runStartupStage(
                 + "Build: " + buildNumber + "\n\n"
                 + "No rooting operation has been started."
             );
+
+            return;
+        }
+
+        DeviceEntry device = Devices.getDeviceFromVariant(model);
+
+        String busyboxPath =
+            device == null ? null : device.getBusybox(false);
+
+        if (busyboxPath == null
+                || busyboxPath.isEmpty()
+                || !new File(busyboxPath).isFile()) {
+
+            WidgetTask.openOKBox(
+                shlSonyericsson,
+                "A suitable BusyBox executable was not found.\n\n"
+                + "No rooting operation has been started."
+            );
+
+            return;
+        }
+
+        try {
+
+            org.flashtool.gui.tools.LegacyRootSafety
+                .verifyResources(
+                    java.nio.file.Path.of(customDir),
+                    java.nio.file.Path.of(busyboxPath)
+                );
+
+            log.info(
+                "All six development resource fingerprints verified."
+            );
+
+        } catch (Exception ex) {
+
+            log.error(
+                "Development resource verification failed", ex
+            );
+
+            WidgetTask.openOKBox(
+                shlSonyericsson,
+                "Development resource verification failed.\n\n"
+                + ex.getMessage()
+                + "\n\nNo rooting operation has been started."
+            );
+
             return;
         }
 
         log.info("zergRush firmware preflight passed");
 
-        WidgetTask.openOKBox(
-            shlSonyericsson,
-            "zergRush development preflight passed.\n\n"
-            + "Model: " + model + "\n"
-            + "Android: " + version + "\n"
-            + "Build: " + buildNumber + "\n\n"
-            + "This firmware is eligible for controlled testing.\n"
-            + "Rooting execution remains disabled."
-        );
+        org.eclipse.jface.dialogs.MessageDialog authorisation =
+            new org.eclipse.jface.dialogs.MessageDialog(
+                shlSonyericsson,
+                "Authorise development rooting test",
+                null,
+
+                "Model: " + model + "\n"
+                + "Android: " + version + "\n"
+                + "Build: " + buildNumber + "\n\n"
+
+                + "All six development resource fingerprints "
+                + "have been verified.\n\n"
+
+                + "This operation will modify the handset's "
+                + "system software and attempt to install "
+                + "persistent root access.\n\n"
+
+                + "The historical rooting binaries have not "
+                + "been independently authenticated. "
+                + "A failed or compromised rooting operation "
+                + "may damage the firmware or compromise the "
+                + "device.\n\n"
+
+                + "Proceed only on your own isolated test handset "
+                + "if you accept these risks.",
+
+                org.eclipse.jface.dialogs.MessageDialog.WARNING,
+
+                new String[] {
+                    "Run development test",
+                    "Cancel"
+                },
+
+                1
+            );
+
+        if (authorisation.open() != 0) {
+
+            log.info(
+                "Development rooting cancelled by user. "
+                + "No rooting operation started."
+            );
+
+            return;
+        }
+
+        if (!legacyRootTestActive.compareAndSet(false, true)) {
+
+            WidgetTask.openOKBox(
+                shlSonyericsson,
+                "A development rooting test is already running."
+            );
+
+            return;
+        }
+
+        try {
+
+            RootJob rootJob = new RootJob(
+                "zergRush development test"
+            );
+
+            rootJob.setParentShell(shlSonyericsson);
+            rootJob.setAction("doRootzergRush");
+            rootJob.setRootPackage("Superuser");
+            rootJob.authoriseLegacyTest(target);
+
+            rootJob.addJobChangeListener(
+                new org.eclipse.core.runtime.jobs.JobChangeAdapter() {
+
+                    @Override
+                    public void done(IJobChangeEvent event) {
+
+                        legacyRootTestActive.set(false);
+
+                        if (event.getResult().isOK()) {
+
+                            log.info(
+                                "Development rooting job "
+                                + "completed successfully."
+                            );
+
+                        } else {
+
+                            log.warn(
+                                "Development rooting job "
+                                + "did not complete successfully."
+                            );
+                        }
+                    }
+                }
+            );
+
+            log.warn(
+                "User explicitly authorised the controlled "
+                + "development rooting test."
+            );
+
+            rootJob.schedule();
+
+        } catch (Exception ex) {
+
+            legacyRootTestActive.set(false);
+
+            log.error(
+                "Unable to start development rooting test", ex
+            );
+
+            WidgetTask.openOKBox(
+                shlSonyericsson,
+                "Unable to start development rooting test.\n\n"
+                + ex.getMessage()
+            );
+        }
 
     }
 

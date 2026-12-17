@@ -150,8 +150,11 @@ public class AdbUtility  {
 
         java.util.List<String> command = new java.util.ArrayList<>();
         command.add(adbpath);
-        command.add("-s");
-        command.add(deviceSerial);
+
+        if (deviceSerial != null) {
+            command.add("-s");
+            command.add(deviceSerial);
+        }
 
         for (String argument : arguments) {
             command.add(argument);
@@ -182,6 +185,100 @@ public class AdbUtility  {
                 process.destroyForcibly();
             }
         }
+    }
+
+    public record LegacyTestDevice(
+            String serial,
+            String model,
+            String androidVersion,
+            String buildNumber) {
+
+        public boolean hasApprovedFirmware() {
+
+            return "MT11i".equals(model)
+                && "2.3.4".equals(androidVersion)
+                && "4.0.2.A.0.42".equals(buildNumber);
+        }
+    }
+
+    private static String singleOnlineLegacyDevice()
+            throws Exception {
+
+        String output = probeAdb(null, "devices");
+
+        java.util.List<String> entries =
+            output.lines()
+                .map(String::trim)
+                .filter(line -> !line.isEmpty())
+                .filter(line ->
+                    !line.equals("List of devices attached"))
+                .toList();
+
+        if (entries.size() != 1) {
+
+            throw new IOException(
+                "Connect exactly one Android device for development testing."
+            );
+        }
+
+        String[] fields = entries.get(0).split("\\s+");
+
+        if (fields.length != 2
+                || !"device".equals(fields[1])) {
+
+            throw new IOException(
+                "The connected ADB device is not available."
+            );
+        }
+
+        return fields[0];
+    }
+
+    public static LegacyTestDevice identifyLegacyTestDevice()
+            throws Exception {
+
+        String serial = singleOnlineLegacyDevice();
+
+        if (!"device".equals(probeAdb(serial, "get-state"))) {
+
+            throw new IOException(
+                "Unable to confirm the selected ADB connection."
+            );
+        }
+
+        String model = probeAdb(
+            serial, "shell", "getprop ro.product.model"
+        );
+
+        String version = probeAdb(
+            serial, "shell", "getprop ro.build.version.release"
+        );
+
+        String build = probeAdb(
+            serial, "shell", "getprop ro.build.id"
+        );
+
+        if (model.isBlank()
+                || version.isBlank()
+                || build.isBlank()) {
+
+            throw new IOException(
+                "Unable to identify the connected firmware."
+            );
+        }
+
+        if (!serial.equals(singleOnlineLegacyDevice())
+                || !"device".equals(
+                    probeAdb(serial, "get-state"))) {
+
+            throw new IOException(
+                "ADB connection changed during identification."
+            );
+        }
+
+        return new LegacyTestDevice(
+            serial, model, version, build
+        );
     }
 
     public static void waitForAdbReboot(
